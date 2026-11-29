@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { dakinisDashboardKpiValues } from "../src/api/tenant-dashboard-routes.js";
 import { dakinisCountOpenRestaurantOrders } from "../src/modules/hospitality/OrderService.js";
 
 /** Same predicate as tenant-signals.js openOrders (must stay in sync). */
@@ -71,19 +72,15 @@ describe("StockSummary definition v1 (low stock products)", () => {
     assert.equal(countLowStock(items), 2);
   });
 
-  it("documents Panel stock_alertas divergence risk", () => {
-    // Panel stock_alertas = tenant_supply_alerts(warning|critical) + lowStock
-    // StockSummary / Hub Inventario = lowStock only.
-    // Smoke must compare Hub to lowStock (or Panel must expose lowStock alone).
-    const lowStock = 3;
-    const supplyAlerts = 2;
-    const panelStockAlertas = supplyAlerts + lowStock;
-    const hubSummary = lowStock;
-    assert.notEqual(
-      panelStockAlertas,
-      hubSummary,
-      "expected documented divergence when supply alerts exist"
-    );
-    assert.equal(hubSummary, lowStock);
+  it("Panel stock_alertas KPI equals lowStock (same definition as Hub StockSummary)", () => {
+    const kpis = dakinisDashboardKpiValues("restaurante", {
+      openOrders: 2,
+      lowStock: 3,
+      stockAlerts: 9, // composite supply+low — must NOT drive the KPI
+      crmContacts: 0,
+      activities7d: 0
+    });
+    assert.equal(kpis.stock_alertas, "3");
+    assert.equal(kpis.comandas_abiertas, "2");
   });
 });

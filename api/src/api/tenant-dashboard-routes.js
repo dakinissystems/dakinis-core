@@ -18,8 +18,12 @@ function dakinisTenantMetricsFromSignals(signals) {
   };
 }
 
-function dakinisDashboardKpiValues(businessType, signals) {
+/** Exported for DEV-006C contract tests (Panel KPI ↔ Hub StockSummary). */
+export function dakinisDashboardKpiValues(businessType, signals) {
   const open = signals.openOrders ?? 0;
+  // DEV-006C: stock_alertas = lowStock only (same query as StockSummary / Hub Inventario).
+  // Do NOT use signals.stockAlerts (supply_alerts + lowStock) — that diverged from Hub (I-4 class).
+  const lowStock = signals.lowStock ?? 0;
   const alerts = signals.stockAlerts ?? 0;
   const crm = signals.crmContacts ?? 0;
 
@@ -28,7 +32,7 @@ function dakinisDashboardKpiValues(businessType, signals) {
       mesas_ocupadas: "Datos no disponibles",
       ventas_hoy: "Datos no disponibles",
       comandas_abiertas: String(open),
-      stock_alertas: String(alerts)
+      stock_alertas: String(lowStock)
     },
     clinica: {
       pacientes_hoy: "Datos no disponibles",
