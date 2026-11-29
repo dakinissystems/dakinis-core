@@ -242,10 +242,7 @@ export function dakinisRegisterHospitalityHubTimelineBridge() {
   dakinisHospitalityOn(DAKINIS_HOSPITALITY_EVENTS.StockReduced, (p) => {
     onStockReduced(p).catch(() => {});
   });
-  dakinisHospitalityOn(DAKINIS_HOSPITALITY_EVENTS.StockSummary, (p) => {
-    onStockSummary(p).catch(() => {});
-  });
-  dakinisHospitalityOn(DAKINIS_HOSPITALITY_EVENTS.OrderSummary, (p) => {
-    onOrderSummary(p).catch(() => {});
-  });
+  // Return the promise so emitAsync (dashboard/inventario sync) can await Hub POST.
+  dakinisHospitalityOn(DAKINIS_HOSPITALITY_EVENTS.StockSummary, (p) => onStockSummary(p));
+  dakinisHospitalityOn(DAKINIS_HOSPITALITY_EVENTS.OrderSummary, (p) => onOrderSummary(p));
 }

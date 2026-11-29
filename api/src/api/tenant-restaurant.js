@@ -15,7 +15,8 @@ import {
 } from "@dakinis/shared/catalog/restaurant-allergens.js";
 import {
   DAKINIS_HOSPITALITY_EVENTS,
-  dakinisHospitalityEmit
+  dakinisHospitalityEmit,
+  dakinisHospitalityEmitAsync
 } from "../modules/hospitality/events.js";
 import {
   DAKINIS_DUMPLING_DEFAULT_RECIPES,
@@ -240,7 +241,8 @@ export async function dakinisSyncLowStockToHub(businessId) {
   }
   // DEV-006C: live COUNT (= Panel stock_alertas) for Hub Inventario widget.
   // eventId includes count so a change during the day is not swallowed by outbox idempotency.
-  dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.StockSummary, {
+  // Await Hub bridge so dashboard/inventario sync finishes under the request actor token.
+  await dakinisHospitalityEmitAsync(DAKINIS_HOSPITALITY_EVENTS.StockSummary, {
     businessId,
     count: rows.length,
     at: new Date().toISOString(),

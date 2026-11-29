@@ -97,9 +97,11 @@ export async function dakinisHandleTenantDashboardRoute(req, rawBody, path) {
     const template = dakinisGetIndustryTemplate(business.type);
     const signals = await dakinisGatherTenantSignals(business.id, business.type);
     const values = dakinisDashboardKpiValues(business.type, signals);
-    // Keep Hub Inventario/Operaciones fresh with the same definitions Panel just computed.
-    void dakinisSyncOrderSummaryToHub(business.id).catch(() => {});
-    void dakinisSyncLowStockToHub(business.id).catch(() => {});
+    // Await Hub resync under this request's actor token (void+ALS race left Inventario stale).
+    await Promise.allSettled([
+      dakinisSyncOrderSummaryToHub(business.id),
+      dakinisSyncLowStockToHub(business.id)
+    ]);
     const kpis = (template?.dashboardKpis || []).map((k) => ({
       key: k.key,
       label: k.label,

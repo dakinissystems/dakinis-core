@@ -44,7 +44,7 @@ export function dakinisHospitalityOn(eventName, handler) {
   return () => listeners.get(key)?.delete(handler);
 }
 
-export function dakinisHospitalityEmit(eventName, payload = {}) {
+function dakinisHospitalityBuildEnvelope(eventName, payload = {}) {
   const key = String(eventName);
   const eventId =
     typeof payload.eventId === "string" && payload.eventId
@@ -67,7 +67,11 @@ export function dakinisHospitalityEmit(eventName, payload = {}) {
       console.warn(`[hospitality:outbox] ${key}`, err instanceof Error ? err.message : err);
     });
   }
+  return { key, envelope };
+}
 
+export function dakinisHospitalityEmit(eventName, payload = {}) {
+  const { key, envelope } = dakinisHospitalityBuildEnvelope(eventName, payload);
   const set = listeners.get(key);
   if (!set || !set.size) return;
   for (const handler of set) {
@@ -77,6 +81,23 @@ export function dakinisHospitalityEmit(eventName, payload = {}) {
       console.warn(`[hospitality:event] ${key} listener error`, err?.message || err);
     }
   }
+}
+
+/** Await async listeners (Hub bridge POST) so dashboard sync finishes under the request ALS. */
+export async function dakinisHospitalityEmitAsync(eventName, payload = {}) {
+  const { key, envelope } = dakinisHospitalityBuildEnvelope(eventName, payload);
+  const set = listeners.get(key);
+  if (!set || !set.size) return;
+  const pending = [];
+  for (const handler of set) {
+    try {
+      const result = handler(envelope);
+      if (result != null && typeof result.then === "function") pending.push(result);
+    } catch (err) {
+      console.warn(`[hospitality:event] ${key} listener error`, err?.message || err);
+    }
+  }
+  if (pending.length) await Promise.allSettled(pending);
 }
 
 /** Listeners stub Fase 1 (prep KDS / stock / CRM / connectors). */

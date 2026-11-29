@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { dakinisQueryAll, dakinisQueryOne, dakinisRun } from "../../db/query.js";
-import { DAKINIS_HOSPITALITY_EVENTS, dakinisHospitalityEmit } from "./events.js";
+import {
+  DAKINIS_HOSPITALITY_EVENTS,
+  dakinisHospitalityEmit,
+  dakinisHospitalityEmitAsync
+} from "./events.js";
 import { dakinisApplyPriceListToLines } from "./PriceListService.js";
 
 export const ENTITY_ORDER = "restaurant_order";
@@ -52,16 +56,17 @@ export function dakinisCountOpenRestaurantOrders(orders = []) {
   }).length;
 }
 
-/** Emit live open-order COUNT for Hub Operaciones (idempotent per minute). */
+/** Emit live open-order COUNT for Hub Operaciones (await Hub POST). */
 export async function dakinisSyncOrderSummaryToHub(businessId) {
   const orders = await dakinisOrdersList(businessId);
   const count = dakinisCountOpenRestaurantOrders(orders);
   const slot = new Date().toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
-  dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.OrderSummary, {
+  await dakinisHospitalityEmitAsync(DAKINIS_HOSPITALITY_EVENTS.OrderSummary, {
     businessId,
     count,
     at: new Date().toISOString(),
-    eventId: `OrderSummary:${businessId}:${slot}`
+    // Include count so a same-minute change is not collapsed by outbox idempotency.
+    eventId: `OrderSummary:${businessId}:${slot}:${count}`
   });
   return count;
 }
