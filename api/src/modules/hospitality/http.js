@@ -190,8 +190,9 @@ export async function dakinisHandleRestaurantOrdersList(req) {
   if (jwtErr) return jwtErr;
 
   const orders = await dakinisOrdersList(req.dakinisBusiness.id);
-  // DEV-006C: align Hub Operaciones with live open-order count when Panel/Salón loads.
-  await dakinisSyncOrderSummaryToHub(req.dakinisBusiness.id).catch((err) => {
+  // Best-effort Hub align — do not await (list is polled; await amplified latency under smoke/429).
+  // Patch/create and Panel dashboard still await OrderSummary under the request JWT.
+  void dakinisSyncOrderSummaryToHub(req.dakinisBusiness.id).catch((err) => {
     console.warn(
       "[restaurant:orders] hub order summary:",
       err instanceof Error ? err.message : err

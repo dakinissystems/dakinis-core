@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { dakinisTenantJsonFetch } from "../services/api.js";
 
 function dakinisChannelVolume(row) {
@@ -36,15 +36,29 @@ export default function RestaurantDeliveryPanel({ apiSession, fetchOpts, t }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  const token = apiSession?.token || "";
+  const businessId = fetchOpts?.businessId || "";
+  const apiSessionRef = useRef(apiSession);
+  apiSessionRef.current = apiSession;
+  const fetchOptsRef = useRef(fetchOpts);
+  fetchOptsRef.current = fetchOpts;
+  const pausedUntilRef = useRef(0);
+  const inFlightRef = useRef(false);
+
   const reload = useCallback(async () => {
-    if (!apiSession?.token) return;
+    if (!token) return;
+    if (inFlightRef.current) return;
+    if (Date.now() < pausedUntilRef.current) return;
+    inFlightRef.current = true;
     setError("");
+    const sess = apiSessionRef.current;
+    const opts = fetchOptsRef.current;
     try {
       const [dash, pl, j, prov] = await Promise.all([
-        dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/dashboard", apiSession, fetchOpts),
-        dakinisTenantJsonFetch("/api/tenant/restaurant/price-lists", apiSession, fetchOpts),
-        dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/jobs", apiSession, fetchOpts),
-        dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/providers", apiSession, fetchOpts)
+        dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/dashboard", sess, opts),
+        dakinisTenantJsonFetch("/api/tenant/restaurant/price-lists", sess, opts),
+        dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/jobs", sess, opts),
+        dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/providers", sess, opts)
       ]);
       setDashboard(dash?.data || null);
       setLists(Array.isArray(pl?.data?.lists) ? pl.data.lists : []);
@@ -52,9 +66,14 @@ export default function RestaurantDeliveryPanel({ apiSession, fetchOpts, t }) {
       setJobCounts(j?.data?.counts || null);
       setProviders(Array.isArray(prov?.data?.providers) ? prov.data.providers : dash?.data?.providers || []);
     } catch (e) {
+      if (e?.status === 429 || e?.code === "RATE_LIMIT_EXCEEDED") {
+        pausedUntilRef.current = Date.now() + 60_000;
+      }
       setError(e instanceof Error ? e.message : "Error cargando delivery");
+    } finally {
+      inFlightRef.current = false;
     }
-  }, [apiSession, fetchOpts]);
+  }, [token, businessId]);
 
   useEffect(() => {
     reload();

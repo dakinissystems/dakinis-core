@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "../context/LocaleContext.jsx";
 import {
   dakinisCashFloatDateKey,
@@ -20,6 +20,9 @@ export default function RestaurantCajaTpvSummary({ dayClose, onJumpCierre, busin
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const sessionToken = apiSession?.token || "";
+  const apiSessionRef = useRef(apiSession);
+  apiSessionRef.current = apiSession;
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -28,9 +31,10 @@ export default function RestaurantCajaTpvSummary({ dayClose, onJumpCierre, busin
         setOpeningSaved(local);
         setOpeningInput(local != null ? String(local) : "");
       }
-      if (!apiSession?.token) return;
+      const sess = apiSessionRef.current;
+      if (!sessionToken || !sess?.token) return;
       try {
-        const day = await dakinisFetchCashDay(apiSession, businessId, dateKey);
+        const day = await dakinisFetchCashDay(sess, businessId, dateKey);
         if (cancelled) return;
         setOpeningSaved(day.openingFloat);
         setOpeningInput(day.openingFloat != null ? String(day.openingFloat) : "");
@@ -42,7 +46,8 @@ export default function RestaurantCajaTpvSummary({ dayClose, onJumpCierre, busin
     return () => {
       cancelled = true;
     };
-  }, [businessId, dateKey, apiSession]);
+    // Depend on token string — apiSession object identity remounts caused cash-day storms → 429.
+  }, [businessId, dateKey, sessionToken]);
 
   const byPayment = Array.isArray(dayClose?.byPayment) ? dayClose.byPayment : [];
   const total = dayClose?.grandTotal ?? dayClose?.cashTotal ?? dayClose?.total ?? null;

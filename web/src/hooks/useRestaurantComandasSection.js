@@ -130,10 +130,21 @@ export function useRestaurantComandasSection({
   const sessionToken = apiSession?.token;
   const apiSessionRef = useRef(apiSession);
   apiSessionRef.current = apiSession;
+  const inFlightRef = useRef(false);
+  const pausedUntilRef = useRef(0);
 
   const reload = useCallback(async () => {
     const sess = apiSessionRef.current;
     if (!sessionToken || !sess?.token) return;
+    if (inFlightRef.current) return;
+    if (Date.now() < pausedUntilRef.current) {
+      dispatch({
+        type: "setError",
+        error: "El servicio limitó peticiones. Espera ~1 min y reintenta."
+      });
+      return;
+    }
+    inFlightRef.current = true;
     dispatch({ type: "setError", error: "" });
     try {
       const needsInvoices = staffRole === "admin";
@@ -155,7 +166,12 @@ export function useRestaurantComandasSection({
         tableSessions: floorState.sessions
       });
     } catch (e) {
+      if (e?.status === 429 || e?.code === "RATE_LIMIT_EXCEEDED") {
+        pausedUntilRef.current = Date.now() + 60_000;
+      }
       dispatch({ type: "setError", error: e instanceof Error ? e.message : t("fermina.loadError") });
+    } finally {
+      inFlightRef.current = false;
     }
   }, [sessionToken, fetchOpts, staffRole, t]);
 
