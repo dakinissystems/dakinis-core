@@ -209,17 +209,23 @@ function RestaurantMesaModal({
                 : "El cobro se habilita cuando hay productos en la comanda."}
             </p>
             <div className="restaurant-mesa-modal__pay-buttons">
-              {DAKINIS_RESTAURANT_PAYMENT_IDS.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={mesaClosePayment === id ? "btn" : "btn btn-outline"}
-                  disabled={busy || (!mesaLines.length && !sentOrders.length)}
-                  onClick={() => onPay(id)}
-                >
-                  {dakinisRestaurantPaymentLabel(id, t)}
-                </button>
-              ))}
+              {DAKINIS_RESTAURANT_PAYMENT_IDS.map((id) => {
+                const canPay = !busy && (mesaLines.length > 0 || sentOrders.length > 0);
+                // When nothing to charge, never use filled `.btn` — it looked "active" while disabled.
+                const selected = canPay && mesaClosePayment === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={selected ? "btn" : "btn btn-outline"}
+                    disabled={!canPay}
+                    aria-disabled={!canPay}
+                    onClick={() => onPay(id)}
+                  >
+                    {dakinisRestaurantPaymentLabel(id, t)}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -90,6 +90,12 @@ export default function RestaurantCajaTpvSummary({ dayClose, onJumpCierre, busin
   return (
     <article className="card restaurant-caja-tpv" style={{ marginBottom: "0.75rem" }}>
       <h4 style={{ marginTop: 0 }}>{t("restaurant.cajaTpvTitle", "Caja (hoy)")}</h4>
+      <p className="kpi-label" style={{ margin: "0 0 0.65rem" }}>
+        {t(
+          "restaurant.cajaTpvLead",
+          "Ya cobrado hoy (comandas entregadas). No es dinero pendiente de mesas abiertas."
+        )}
+      </p>
       <ul className="restaurant-caja-tpv__stats">
         <li>
           <span className="restaurant-caja-tpv__value">{orderCount}</span>
