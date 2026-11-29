@@ -191,7 +191,7 @@ export async function dakinisHandleRestaurantOrdersList(req) {
 
   const orders = await dakinisOrdersList(req.dakinisBusiness.id);
   // DEV-006C: align Hub Operaciones with live open-order count when Panel/Salón loads.
-  void dakinisSyncOrderSummaryToHub(req.dakinisBusiness.id).catch((err) => {
+  await dakinisSyncOrderSummaryToHub(req.dakinisBusiness.id).catch((err) => {
     console.warn(
       "[restaurant:orders] hub order summary:",
       err instanceof Error ? err.message : err

@@ -158,7 +158,7 @@ export async function dakinisOrdersCreate(businessId, body, ctx = {}) {
     channel: payload.channel,
     total: payload.total
   });
-  void dakinisSyncOrderSummaryToHub(businessId).catch(() => {});
+  await dakinisSyncOrderSummaryToHub(businessId).catch(() => {});
   return { order };
 }
 
@@ -222,7 +222,8 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
     }
   }
 
-  void dakinisSyncOrderSummaryToHub(businessId).catch(() => {});
+  // Await so Hub Operaciones drops to 0 under the same JWT after cobro/cierre.
+  await dakinisSyncOrderSummaryToHub(businessId).catch(() => {});
   return { order: { id: orderId, ...next } };
 }
 
