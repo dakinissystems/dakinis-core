@@ -218,7 +218,7 @@ async function dakinisListRecipes(businessId) {
 }
 
 /** Publica stock.low a Hub por cada ítem bajo mínimo (eventId diario → idempotente). Cierra I-4/I-11. */
-async function dakinisSyncLowStockToHub(businessId) {
+export async function dakinisSyncLowStockToHub(businessId) {
   const day = new Date().toISOString().slice(0, 10);
   const rows = await dakinisQueryAll(
     `SELECT id, slug, name, quantity, min_quantity FROM tenant_stock_items

@@ -73,14 +73,16 @@ describe("StockSummary definition v1 (low stock products)", () => {
   });
 
   it("Panel stock_alertas KPI equals lowStock (same definition as Hub StockSummary)", () => {
-    const kpis = dakinisDashboardKpiValues("restaurante", {
-      openOrders: 2,
-      lowStock: 3,
-      stockAlerts: 9, // composite supply+low — must NOT drive the KPI
-      crmContacts: 0,
-      activities7d: 0
-    });
-    assert.equal(kpis.stock_alertas, "3");
-    assert.equal(kpis.comandas_abiertas, "2");
+    for (const type of ["restaurante", "heladeria", "burger"]) {
+      const kpis = dakinisDashboardKpiValues(type, {
+        openOrders: 2,
+        lowStock: 3,
+        stockAlerts: 9, // composite supply+low — must NOT drive the KPI
+        crmContacts: 0,
+        activities7d: 0
+      });
+      assert.equal(kpis.stock_alertas, "3", type);
+      assert.equal(kpis.comandas_abiertas, "2", type);
+    }
   });
 });

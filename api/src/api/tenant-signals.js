@@ -1,5 +1,6 @@
 import { dakinisQueryAll, dakinisQueryOne } from "../db/query.js";
 import { DAKINIS_ENTITY_BY_BUSINESS_TYPE } from "./contracts.js";
+import { dakinisCountOpenRestaurantOrders } from "../modules/hospitality/OrderService.js";
 
 function dakinisParseRecordPayload(row) {
   try {
@@ -21,6 +22,16 @@ async function dakinisCountOrZero(sql, params) {
 function dakinisDaysAgoIso(days) {
   return new Date(Date.now() - days * 86400000).toISOString();
 }
+
+const HOSPITALITY_TYPES = new Set([
+  "restaurante",
+  "burger",
+  "pizzeria",
+  "bar",
+  "cafeteria",
+  "heladeria",
+  "foodtruck"
+]);
 
 /**
  * @param {string} businessId
@@ -51,16 +62,18 @@ export async function dakinisGatherTenantSignals(businessId, businessType) {
   );
   const lowStock = Number(lowStockRow?.c) || 0;
 
+  // DEV-006C / I-5: OrderService persists entity=restaurant_order; legacy seed used comanda.
+  // Copérnico is heladeria — must not require businessType===restaurante only.
   let openOrders = 0;
-  if (businessType === "restaurante") {
-    openOrders = records.filter((r) => {
-      const p = dakinisParseRecordPayload(r);
-      if (!p) return false;
-      // Orders use `status` (nueva/cocina/lista/entregada); legacy payloads may use `estado`.
-      const st = String(p.status || p.estado || "").toLowerCase();
-      if (!st) return false;
-      return st !== "entregada" && st !== "cancelada" && st !== "cerrada" && !/cancel/i.test(st);
-    }).length;
+  if (HOSPITALITY_TYPES.has(String(businessType || "").toLowerCase())) {
+    const orderRows = await dakinisQueryAll(
+      `SELECT payload FROM tenant_records
+       WHERE business_id = ? AND entity IN ('restaurant_order', 'comanda')
+       ORDER BY created_at DESC LIMIT 200`,
+      [businessId]
+    );
+    const orders = orderRows.map(dakinisParseRecordPayload).filter(Boolean);
+    openOrders = dakinisCountOpenRestaurantOrders(orders);
   }
 
   const usersRow = await dakinisQueryOne(`SELECT COUNT(*) AS c FROM users WHERE business_id = ?`, [businessId]);

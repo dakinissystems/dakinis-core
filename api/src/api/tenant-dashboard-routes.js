@@ -5,6 +5,8 @@ import { dakinisComputeGrowthScore } from "@dakinis/shared/catalog/tenant-growth
 import { dakinisBuildModuleRecommendations } from "@dakinis/shared/catalog/module-recommendations.js";
 import { dakinisJsonSuccess } from "./responses.js";
 import { dakinisGatherTenantSignals } from "./tenant-signals.js";
+import { dakinisSyncOrderSummaryToHub } from "../modules/hospitality/OrderService.js";
+import { dakinisSyncLowStockToHub } from "./tenant-restaurant.js";
 
 function dakinisMeta(req) {
   const b = req.dakinisBusiness;
@@ -18,6 +20,16 @@ function dakinisTenantMetricsFromSignals(signals) {
   };
 }
 
+const HOSPITALITY_KPI_TYPES = new Set([
+  "restaurante",
+  "burger",
+  "pizzeria",
+  "bar",
+  "cafeteria",
+  "heladeria",
+  "foodtruck"
+]);
+
 /** Exported for DEV-006C contract tests (Panel KPI ↔ Hub StockSummary). */
 export function dakinisDashboardKpiValues(businessType, signals) {
   const open = signals.openOrders ?? 0;
@@ -26,14 +38,19 @@ export function dakinisDashboardKpiValues(businessType, signals) {
   const lowStock = signals.lowStock ?? 0;
   const alerts = signals.stockAlerts ?? 0;
   const crm = signals.crmContacts ?? 0;
+  const act = signals.activities7d ?? 0;
+  const type = String(businessType || "").toLowerCase();
 
-  const byType = {
-    restaurante: {
+  if (HOSPITALITY_KPI_TYPES.has(type)) {
+    return {
       mesas_ocupadas: "Datos no disponibles",
       ventas_hoy: "Datos no disponibles",
       comandas_abiertas: String(open),
       stock_alertas: String(lowStock)
-    },
+    };
+  }
+
+  const byType = {
     clinica: {
       pacientes_hoy: "Datos no disponibles",
       citas_pendientes: "Datos no disponibles",
@@ -54,7 +71,7 @@ export function dakinisDashboardKpiValues(businessType, signals) {
     }
   };
 
-  return byType[businessType] || {
+  return byType[type] || {
     contactos: String(crm),
     actividad_7d: String(act),
     alertas: String(alerts)
@@ -80,6 +97,9 @@ export async function dakinisHandleTenantDashboardRoute(req, rawBody, path) {
     const template = dakinisGetIndustryTemplate(business.type);
     const signals = await dakinisGatherTenantSignals(business.id, business.type);
     const values = dakinisDashboardKpiValues(business.type, signals);
+    // Keep Hub Inventario/Operaciones fresh with the same definitions Panel just computed.
+    void dakinisSyncOrderSummaryToHub(business.id).catch(() => {});
+    void dakinisSyncLowStockToHub(business.id).catch(() => {});
     const kpis = (template?.dashboardKpis || []).map((k) => ({
       key: k.key,
       label: k.label,
