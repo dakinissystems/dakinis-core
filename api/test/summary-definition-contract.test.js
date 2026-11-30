@@ -62,6 +62,19 @@ describe("StockSummary definition v1 (low stock products)", () => {
     return items.filter((i) => Number(i.quantity) <= Number(i.min_quantity)).length;
   }
 
+  /** I-7: same split as dakinisSyncLowStockToHub emit. */
+  function splitLowStock(items = []) {
+    let criticalCount = 0;
+    let warningCount = 0;
+    for (const i of items) {
+      if (!(Number(i.quantity) <= Number(i.min_quantity))) continue;
+      const qty = Number(i.quantity);
+      if (Number.isFinite(qty) && qty <= 0) criticalCount += 1;
+      else warningCount += 1;
+    }
+    return { count: criticalCount + warningCount, criticalCount, warningCount };
+  }
+
   it("counts products with quantity <= min_quantity (not units)", () => {
     const items = [
       { quantity: 0, min_quantity: 5 },
@@ -70,6 +83,21 @@ describe("StockSummary definition v1 (low stock products)", () => {
       { quantity: 100, min_quantity: 1 }
     ];
     assert.equal(countLowStock(items), 2);
+  });
+
+  it("I-7: critical = qty≤0 · warning = 0<qty≤min · count = sum", () => {
+    const items = [
+      { quantity: 0, min_quantity: 5 },
+      { quantity: -1, min_quantity: 2 },
+      { quantity: 3, min_quantity: 5 },
+      { quantity: 5, min_quantity: 5 },
+      { quantity: 6, min_quantity: 5 }
+    ];
+    const split = splitLowStock(items);
+    assert.equal(split.criticalCount, 2);
+    assert.equal(split.warningCount, 2);
+    assert.equal(split.count, 4);
+    assert.equal(split.count, countLowStock(items));
   });
 
   it("Panel stock_alertas KPI equals lowStock (same definition as Hub StockSummary)", () => {

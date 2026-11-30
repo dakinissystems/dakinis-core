@@ -239,14 +239,24 @@ export async function dakinisSyncLowStockToHub(businessId) {
       eventId: `StockLowSync:${businessId}:${row.id}:${day}`
     });
   }
-  // DEV-006C: live COUNT (= Panel stock_alertas) for Hub Inventario widget.
-  // eventId includes count so a change during the day is not swallowed by outbox idempotency.
+  // DEV-006C / I-7: live COUNT + severity split for Hub Atención.
+  // critical = qty≤0 · warning = 0<qty≤min · count = critical+warning (Inventario KPI).
+  let criticalCount = 0;
+  let warningCount = 0;
+  for (const row of rows) {
+    const qty = Number(row.quantity);
+    if (Number.isFinite(qty) && qty <= 0) criticalCount += 1;
+    else warningCount += 1;
+  }
+  // eventId includes split so a same-day severity change is not swallowed by outbox idempotency.
   // Await Hub bridge so dashboard/inventario sync finishes under the request actor token.
   await dakinisHospitalityEmitAsync(DAKINIS_HOSPITALITY_EVENTS.StockSummary, {
     businessId,
     count: rows.length,
+    criticalCount,
+    warningCount,
     at: new Date().toISOString(),
-    eventId: `StockSummary:${businessId}:${day}:${rows.length}`
+    eventId: `StockSummary:${businessId}:${day}:${rows.length}:${criticalCount}:${warningCount}`
   });
   return rows.length;
 }

@@ -193,14 +193,18 @@ async function onStockReduced(p) {
   );
 }
 
-/** DEV-006C: single live count for Hub Inventario widget. */
+/** DEV-006C / I-7: live count + critical/warning split for Hub Inventario / Atención. */
 async function onStockSummary(p) {
   const count = Number(p.count);
   if (!Number.isFinite(count) || count < 0) return;
+  const criticalCount = Number(p.criticalCount);
+  const warningCount = Number(p.warningCount);
   await postHubEvent(
     "stock.summary",
     {
       count,
+      ...(Number.isFinite(criticalCount) && criticalCount >= 0 ? { criticalCount } : {}),
+      ...(Number.isFinite(warningCount) && warningCount >= 0 ? { warningCount } : {}),
       at: p.at || new Date().toISOString(),
       source: "tenant_stock_items",
     },
