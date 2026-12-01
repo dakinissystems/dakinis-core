@@ -4,10 +4,14 @@ const DAKINIS_RATE_STORE = new Map();
 
 const DAKINIS_API_KEY_HEADER = "x-api-key";
 const DAKINIS_RATE_LIMIT_WINDOW_MS = Number(process.env.DAKINIS_RATE_LIMIT_WINDOW_MS || 60000);
-const DAKINIS_RATE_LIMIT_MAX_REQUESTS = Number(process.env.DAKINIS_RATE_LIMIT_MAX_REQUESTS || 300);
+/** Anónimo / API-key (IP). Login sigue en DAKINIS_AUTH_RATE_LIMIT_MAX. */
+const DAKINIS_RATE_LIMIT_MAX_REQUESTS = Number(process.env.DAKINIS_RATE_LIMIT_MAX_REQUESTS || 600);
 const DAKINIS_AUTH_RATE_LIMIT_MAX = Number(process.env.DAKINIS_AUTH_RATE_LIMIT_MAX || 15);
-/** Cupo propio de cada sesión. No usa DAKINIS_RATE_LIMIT_MAX_REQUESTS (ese tope es el anónimo / api-key). */
-const DAKINIS_AUTHED_RATE_LIMIT_MAX = Number(process.env.DAKINIS_AUTHED_RATE_LIMIT_MAX || 1200);
+/**
+ * Cupo por sesión JWT (firma). SPA hostelería (sala/caja/delivery) necesita margen
+ * mientras el cliente evita fan-out; no afloja el cupo de /api/auth/*.
+ */
+const DAKINIS_AUTHED_RATE_LIMIT_MAX = Number(process.env.DAKINIS_AUTHED_RATE_LIMIT_MAX || 3000);
 const DAKINIS_AUTH_RATE_WINDOW_MS = Number(process.env.DAKINIS_AUTH_RATE_WINDOW_MS || 60000);
 
 const DAKINIS_AUTH_PATHS = new Set([

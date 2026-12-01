@@ -48,7 +48,9 @@ Endpoints del API de Core. El mapa del ecosistema está en [ARCHITECTURE.md](htt
 ### Rate limiting
 
 - Ventana: `DAKINIS_RATE_LIMIT_WINDOW_MS` (default `60000`).
-- Max requests por ventana: `DAKINIS_RATE_LIMIT_MAX_REQUESTS` (default `60`).
+- Anónimo / API-key: `DAKINIS_RATE_LIMIT_MAX_REQUESTS` (default `600`).
+- Sesión JWT: `DAKINIS_AUTHED_RATE_LIMIT_MAX` (default `3000`) — cupo por firma de token.
+- Auth login/exchange: `DAKINIS_AUTH_RATE_LIMIT_MAX` (default `15`) — sin aflojar.
 - Headers de respuesta:
   - `X-RateLimit-Limit`
   - `X-RateLimit-Remaining`
