@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { dakinisTenantJsonFetch } from "../services/api.js";
+import { dakinisIsRestaurantRateLimited, dakinisTenantJsonFetch } from "../services/api.js";
 
 function dakinisChannelVolume(row) {
   const availability = String(row?.availability || "");
@@ -42,13 +42,12 @@ export default function RestaurantDeliveryPanel({ apiSession, fetchOpts, t }) {
   apiSessionRef.current = apiSession;
   const fetchOptsRef = useRef(fetchOpts);
   fetchOptsRef.current = fetchOpts;
-  const pausedUntilRef = useRef(0);
   const inFlightRef = useRef(false);
 
   const reload = useCallback(async () => {
     if (!token) return;
     if (inFlightRef.current) return;
-    if (Date.now() < pausedUntilRef.current) return;
+    if (dakinisIsRestaurantRateLimited()) return;
     inFlightRef.current = true;
     setError("");
     const sess = apiSessionRef.current;
@@ -66,9 +65,6 @@ export default function RestaurantDeliveryPanel({ apiSession, fetchOpts, t }) {
       setJobCounts(j?.data?.counts || null);
       setProviders(Array.isArray(prov?.data?.providers) ? prov.data.providers : dash?.data?.providers || []);
     } catch (e) {
-      if (e?.status === 429 || e?.code === "RATE_LIMIT_EXCEEDED") {
-        pausedUntilRef.current = Date.now() + 60_000;
-      }
       setError(e instanceof Error ? e.message : "Error cargando delivery");
     } finally {
       inFlightRef.current = false;

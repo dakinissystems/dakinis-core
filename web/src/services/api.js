@@ -69,6 +69,30 @@ async function dakinisFetchJson(url, init) {
 /** Misma lectura de hostelería en vuelo (carta + pulso + panel) cuenta como una petición. */
 const restaurantGetInflight = new Map();
 
+/** Pausa compartida tras 429: evita que pulse/caja/cierre sigan quemando el cupo JWT. */
+let restaurantRateLimitedUntil = 0;
+const RESTAURANT_RATE_LIMIT_PAUSE_MS = 60_000;
+
+export function dakinisRestaurantRateLimitRemainingMs() {
+  return Math.max(0, restaurantRateLimitedUntil - Date.now());
+}
+
+export function dakinisIsRestaurantRateLimited() {
+  return dakinisRestaurantRateLimitRemainingMs() > 0;
+}
+
+export function dakinisMarkRestaurantRateLimited(pauseMs = RESTAURANT_RATE_LIMIT_PAUSE_MS) {
+  const until = Date.now() + Math.max(1_000, Number(pauseMs) || RESTAURANT_RATE_LIMIT_PAUSE_MS);
+  if (until > restaurantRateLimitedUntil) restaurantRateLimitedUntil = until;
+}
+
+function dakinisRestaurantRateLimitError() {
+  return new DakinisApiError(
+    "No hemos podido cargar estos datos. El servicio está recibiendo demasiadas solicitudes.",
+    { status: 429, code: "RATE_LIMIT_EXCEEDED" }
+  );
+}
+
 function dakinisRestaurantGetKey(path, session, options) {
   const businessId =
     dakinisTrimOr(options.businessId, "") ||
@@ -79,17 +103,31 @@ function dakinisRestaurantGetKey(path, session, options) {
   return `${path}|${businessId}|${token}`;
 }
 
+function dakinisIsRestaurantTenantPath(path) {
+  return path.startsWith("/api/tenant/restaurant/") || path.startsWith("/api/tenant/mock-records");
+}
+
 /** GET / POST JSON con multi-tenant. `businessId` puede ser slug o UUID. */
 export async function dakinisTenantJsonFetch(path, session, options = {}) {
   const method = String(options.method || "GET").toUpperCase();
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  if (method === "GET" && normalizedPath.startsWith("/api/tenant/restaurant/")) {
+  if (method === "GET" && dakinisIsRestaurantTenantPath(normalizedPath)) {
+    if (dakinisIsRestaurantRateLimited()) {
+      throw dakinisRestaurantRateLimitError();
+    }
     const key = dakinisRestaurantGetKey(normalizedPath, session, options);
     const pending = restaurantGetInflight.get(key);
     if (pending) return pending;
-    const promise = dakinisTenantJsonFetchOnce(normalizedPath, session, options).finally(() => {
-      if (restaurantGetInflight.get(key) === promise) restaurantGetInflight.delete(key);
-    });
+    const promise = dakinisTenantJsonFetchOnce(normalizedPath, session, options)
+      .catch((err) => {
+        if (err?.status === 429 || err?.code === "RATE_LIMIT_EXCEEDED") {
+          dakinisMarkRestaurantRateLimited();
+        }
+        throw err;
+      })
+      .finally(() => {
+        if (restaurantGetInflight.get(key) === promise) restaurantGetInflight.delete(key);
+      });
     restaurantGetInflight.set(key, promise);
     return promise;
   }
@@ -203,6 +241,9 @@ async function dakinisParseJsonResponse(res, url) {
       dakinisEmitAuthExpired({ url, code });
     }
     if (res.status === 429 || code === "RATE_LIMIT_EXCEEDED") {
+      if (typeof url === "string" && (url.includes("/api/tenant/restaurant/") || url.includes("/api/tenant/mock-records"))) {
+        dakinisMarkRestaurantRateLimited();
+      }
       throw new DakinisApiError(
         "No hemos podido cargar estos datos. El servicio está recibiendo demasiadas solicitudes.",
         { status: 429, code: code || "RATE_LIMIT_EXCEEDED", details: json?.error?.details }

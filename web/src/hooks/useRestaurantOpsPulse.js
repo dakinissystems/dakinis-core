@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { dakinisTenantJsonFetch } from "../services/api.js";
+import { dakinisIsRestaurantRateLimited, dakinisTenantJsonFetch } from "../services/api.js";
 import { dakinisFetchRestaurantFloor } from "../services/restaurant-floor.js";
 import { dakinisEffectiveTenantSlug } from "../utils/tenantSlug.js";
 
@@ -26,12 +26,11 @@ export function useRestaurantOpsPulse({ apiSession, tenantSlugForVertical, activ
   const apiSessionRef = useRef(apiSession);
   apiSessionRef.current = apiSession;
   const inFlightRef = useRef(false);
-  const pausedUntilRef = useRef(0);
 
   const reload = useCallback(async () => {
     if (!enabled || !token) return;
     if (inFlightRef.current) return;
-    if (Date.now() < pausedUntilRef.current) return;
+    if (dakinisIsRestaurantRateLimited()) return;
 
     inFlightRef.current = true;
     const sess = apiSessionRef.current;
@@ -84,10 +83,8 @@ export function useRestaurantOpsPulse({ apiSession, tenantSlugForVertical, activ
         cashToday,
         loaded: true
       });
-    } catch (e) {
-      if (e?.status === 429 || e?.code === "RATE_LIMIT_EXCEEDED") {
-        pausedUntilRef.current = Date.now() + 60_000;
-      }
+    } catch {
+      /* 429 marca pausa global en api.js; otros errores no tumban badges */
     } finally {
       inFlightRef.current = false;
     }
