@@ -1809,6 +1809,12 @@ export default {
     mesaOpsConfirmClear: "Confirm",
     mesaOpsClearHint: "Clear removes local items. It does not cancel kitchen tickets or take payment.",
     mesaOpsLiberarHint: "Free table closes this empty table session.",
+    mesaOpsAmountDue: "Amount due",
+    mesaOpsAmountTendered: "Customer pays with",
+    mesaOpsAmountCard: "Amount charged",
+    mesaOpsChange: "Change",
+    mesaOpsTenderShort: "Not enough",
+    mesaOpsConfirmPay: "Confirm payment",
     kitchenQueue: "Kitchen queue"
   },
   system: {

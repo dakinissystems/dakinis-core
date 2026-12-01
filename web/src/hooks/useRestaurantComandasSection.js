@@ -263,17 +263,26 @@ export function useRestaurantComandasSection({
     }
   }
 
-  async function dakinisSubmitTableOrder(tableId, lines, notes, status, payMethod) {
+  async function dakinisSubmitTableOrder(tableId, lines, notes, status, payMethod, paymentMeta = null) {
     const label = dakinisTableLabel(tables, tableId);
     setBusy(true);
     setError("");
     try {
+      const method = payMethod || "tarjeta";
+      const payment =
+        status === "entregada"
+          ? {
+              method,
+              ...(paymentMeta && typeof paymentMeta === "object" ? paymentMeta : {})
+            }
+          : undefined;
       const json = await dakinisTenantJsonFetch("/api/tenant/restaurant/orders", apiSession, {
         ...fetchOpts,
         method: "POST",
         body: {
           channel: "salon",
-          paymentMethod: payMethod || "tarjeta",
+          paymentMethod: method,
+          ...(payment ? { payment } : {}),
           table: label,
           customerName: label,
           notes,
@@ -285,7 +294,14 @@ export function useRestaurantComandasSection({
         await dakinisTenantJsonFetch(
           `/api/tenant/restaurant/orders/${encodeURIComponent(order.id)}`,
           apiSession,
-          { ...fetchOpts, method: "PATCH", body: { status } }
+          {
+            ...fetchOpts,
+            method: "PATCH",
+            body: {
+              status,
+              ...(payment ? { payment, paymentMethod: method } : {})
+            }
+          }
         );
       }
       // Cobro/cierre libera la mesa. Envío a cocina NO debe hacer clear: si no, el plano marca «Libre»
@@ -361,18 +377,23 @@ export function useRestaurantComandasSection({
   }
 
   /** Cobrar mesa cuando la comanda ya se envió (carrito vacío) — marca pedidos abiertos entregada y libera sesión. */
-  async function dakinisSettleTableOpenOrders(tableId, payMethod, tableOrders) {
+  async function dakinisSettleTableOpenOrders(tableId, payMethod, tableOrders, paymentMeta = null) {
     const list = Array.isArray(tableOrders) ? tableOrders : [];
     if (!tableId || !list.length) return;
     setBusy(true);
     setError("");
     try {
+      const method = payMethod || "tarjeta";
+      const payment = {
+        method,
+        ...(paymentMeta && typeof paymentMeta === "object" ? paymentMeta : {})
+      };
       for (const order of list) {
         if (!order?.id) continue;
         await dakinisTenantJsonFetch(`/api/tenant/restaurant/orders/${encodeURIComponent(order.id)}`, apiSession, {
           ...fetchOpts,
           method: "PATCH",
-          body: { status: "entregada", payment: { method: payMethod || "tarjeta" } }
+          body: { status: "entregada", paymentMethod: method, payment }
         });
       }
       await dakinisPatchTableSession(tableId, { cart: {}, notes: "" }, { clear: true });

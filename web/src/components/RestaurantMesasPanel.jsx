@@ -102,13 +102,13 @@ export default function RestaurantMesasPanel({
     onSelectTable(null);
   }
 
-  function handlePay(paymentId) {
+  function handlePay(paymentId, paymentMeta = null) {
     if (!selectedTableId) return;
     onMesaClosePaymentChange(paymentId);
     if (mesaLines.length) {
-      onCloseTable(selectedTableId, paymentId, mesaLines, mesaNotes);
+      onCloseTable(selectedTableId, paymentId, mesaLines, mesaNotes, paymentMeta);
     } else if (sentOrdersForTable.length) {
-      onSettleOpenOrders?.(selectedTableId, paymentId, sentOrdersForTable);
+      onSettleOpenOrders?.(selectedTableId, paymentId, sentOrdersForTable, paymentMeta);
     } else {
       return;
     }
