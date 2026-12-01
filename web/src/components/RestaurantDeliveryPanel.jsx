@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { dakinisIsRestaurantRateLimited, dakinisTenantJsonFetch } from "../services/api.js";
+import {
+  dakinisIsRestaurantRateLimited,
+  dakinisRestaurantRateLimitRemainingMs,
+  dakinisTenantJsonFetch
+} from "../services/api.js";
 
 function dakinisChannelVolume(row) {
   const availability = String(row?.availability || "");
@@ -44,36 +48,58 @@ export default function RestaurantDeliveryPanel({ apiSession, fetchOpts, t }) {
   fetchOptsRef.current = fetchOpts;
   const inFlightRef = useRef(false);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (mode = view) => {
     if (!token) return;
     if (inFlightRef.current) return;
-    if (dakinisIsRestaurantRateLimited()) return;
+    if (dakinisIsRestaurantRateLimited()) {
+      const waitSec = Math.ceil(dakinisRestaurantRateLimitRemainingMs() / 1000);
+      setError(
+        waitSec > 0
+          ? `El servicio limitó peticiones. Espera ~${waitSec}s y reintenta.`
+          : "El servicio limitó peticiones. Espera un momento y reintenta."
+      );
+      return;
+    }
     inFlightRef.current = true;
     setError("");
     const sess = apiSessionRef.current;
     const opts = fetchOptsRef.current;
+    const needConfig = mode === "config";
     try {
-      const [dash, pl, j, prov] = await Promise.all([
-        dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/dashboard", sess, opts),
+      // Secuencial + early-exit: 4 GETs en paralelo agotaban el cupo JWT tras Cierre/Sala.
+      const dash = await dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/dashboard", sess, opts);
+      setDashboard(dash?.data || null);
+      if (Array.isArray(dash?.data?.providers) && dash.data.providers.length) {
+        setProviders(dash.data.providers);
+      }
+
+      if (dakinisIsRestaurantRateLimited()) return;
+
+      const jobsRes = await dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/jobs", sess, opts);
+      setJobs(Array.isArray(jobsRes?.data?.jobs) ? jobsRes.data.jobs : []);
+      setJobCounts(jobsRes?.data?.counts || null);
+
+      if (!needConfig) return;
+      if (dakinisIsRestaurantRateLimited()) return;
+
+      const [pl, prov] = await Promise.all([
         dakinisTenantJsonFetch("/api/tenant/restaurant/price-lists", sess, opts),
-        dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/jobs", sess, opts),
         dakinisTenantJsonFetch("/api/tenant/restaurant/delivery/providers", sess, opts)
       ]);
-      setDashboard(dash?.data || null);
       setLists(Array.isArray(pl?.data?.lists) ? pl.data.lists : []);
-      setJobs(Array.isArray(j?.data?.jobs) ? j.data.jobs : []);
-      setJobCounts(j?.data?.counts || null);
-      setProviders(Array.isArray(prov?.data?.providers) ? prov.data.providers : dash?.data?.providers || []);
+      setProviders(
+        Array.isArray(prov?.data?.providers) ? prov.data.providers : dash?.data?.providers || []
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error cargando delivery");
     } finally {
       inFlightRef.current = false;
     }
-  }, [token, businessId]);
+  }, [token, businessId, view]);
 
   useEffect(() => {
-    reload();
-  }, [reload]);
+    reload(view);
+  }, [reload, view]);
 
   async function toggleProvider(provider, enabled) {
     setBusy(true);
@@ -206,7 +232,7 @@ export default function RestaurantDeliveryPanel({ apiSession, fetchOpts, t }) {
           row={(dashboard?.integrations || healthRows).find((item) => item.provider === focusProvider)}
           busy={busy}
           onBack={() => setView("ops")}
-          onRetry={reload}
+          onRetry={() => reload(view)}
         />
       ) : view === "ops" ? (
         <>

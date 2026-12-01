@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import DemoTenantSystemWelcome from "./DemoTenantSystemWelcome.jsx";
 import SupplyDeliveriesAndAlerts from "./SupplyDeliveriesAndAlerts.jsx";
 import InventoryLotsPanel from "./InventoryLotsPanel.jsx";
@@ -232,11 +233,22 @@ export function SystemPageRestauranteSection({
   t
 }) {
   const isRestaurant = activeSystemKey === "restaurante";
+  const deliveryBusinessId = dakinisEffectiveTenantSlug(apiSession, tenantSlugForVertical);
+  const deliveryFetchOpts = useMemo(
+    () => ({
+      businessId: deliveryBusinessId,
+      businessTypeHeader: activeSystemKey
+    }),
+    [deliveryBusinessId, activeSystemKey]
+  );
   const { pulse, badges } = useRestaurantOpsPulse({
     apiSession,
     tenantSlugForVertical,
     activeSystemKey,
-    enabled: Boolean(isRestaurant && isRestaurantOps && apiSession?.token)
+    // Delivery tiene su propia carga; el pulse duplicaba orders/floor sobre el mismo cupo JWT.
+    enabled: Boolean(
+      isRestaurant && isRestaurantOps && apiSession?.token && restaurantTask !== "delivery"
+    )
   });
 
   if (!isRestaurant) return null;
@@ -336,10 +348,7 @@ export function SystemPageRestauranteSection({
         return (
           <RestaurantDeliveryPanel
             apiSession={apiSession}
-            fetchOpts={{
-              businessId: dakinisEffectiveTenantSlug(apiSession, tenantSlugForVertical),
-              businessTypeHeader: activeSystemKey
-            }}
+            fetchOpts={deliveryFetchOpts}
             t={t}
           />
         );
