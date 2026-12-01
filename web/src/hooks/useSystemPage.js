@@ -158,10 +158,12 @@ export function useSystemPage(activeSystemKey) {
 
   useEffect(() => {
     if (!hasToken) return undefined;
+    // Ops UI no muestra mock-records; evita GET muertos que comparten el cupo JWT (429).
+    if (activeSystemKey === "restaurante" && !showCommercialChrome) return undefined;
     const controller = new AbortController();
     reloadRecordsFromApi(controller.signal);
     return () => controller.abort();
-  }, [reloadRecordsFromApi, hasToken]);
+  }, [reloadRecordsFromApi, hasToken, activeSystemKey, showCommercialChrome]);
 
   function dakinisHandleMockFieldChange(fieldKey, value) {
     setMockFormValues((prev) => ({ ...prev, [fieldKey]: value }));
