@@ -1812,6 +1812,12 @@ export default {
     mesaOpsConfirmClear: "Confirmar",
     mesaOpsClearHint: "Vaciar quita productos locales. No cancela comandas ya enviadas ni cobra.",
     mesaOpsLiberarHint: "Liberar cierra la sesión vacía de esta mesa.",
+    mesaOpsAmountDue: "A cobrar",
+    mesaOpsAmountTendered: "Cliente paga con",
+    mesaOpsAmountCard: "Importe cobrado",
+    mesaOpsChange: "Vuelto",
+    mesaOpsTenderShort: "Falta importe",
+    mesaOpsConfirmPay: "Confirmar cobro",
     kitchenQueue: "Cola de cocina"
   },
   system: {

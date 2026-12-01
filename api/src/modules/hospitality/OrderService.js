@@ -183,7 +183,18 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
     ...(body.status ? { status: body.status } : {}),
     ...(body.table !== undefined ? { table: String(body.table).trim() } : {}),
     ...(body.customerName !== undefined ? { customerName: String(body.customerName).trim() } : {}),
-    ...(body.notes !== undefined ? { notes: String(body.notes).trim() } : {})
+    ...(body.notes !== undefined ? { notes: String(body.notes).trim() } : {}),
+    ...(body.payment !== undefined ? { payment: body.payment } : {}),
+    ...(body.paymentMethod !== undefined
+      ? {
+          paymentMethod: body.paymentMethod,
+          payment: {
+            ...(current.payment && typeof current.payment === "object" ? current.payment : {}),
+            ...(body.payment && typeof body.payment === "object" ? body.payment : {}),
+            method: body.paymentMethod
+          }
+        }
+      : {})
   };
 
   await dakinisRun(`UPDATE tenant_records SET payload = ? WHERE id = ?`, [JSON.stringify(next), orderId]);

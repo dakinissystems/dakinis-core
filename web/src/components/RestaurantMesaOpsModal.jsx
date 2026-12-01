@@ -28,6 +28,8 @@ export default function RestaurantMesaOpsModal({
   const dialogRef = useRef(null);
   const [query, setQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
+  const [payMethod, setPayMethod] = useState(null);
+  const [tenderInput, setTenderInput] = useState("");
 
   const sentTotal = useMemo(
     () => sentOrders.reduce((sum, order) => sum + Number(order.total || 0), 0),
@@ -35,6 +37,27 @@ export default function RestaurantMesaOpsModal({
   );
   const tableTotal = mesaTotal + sentTotal;
   const inService = sentOrders.length > 0 || mesaItemCount > 0;
+  const dueCents = Math.round(tableTotal * 100);
+  const tenderCents = Math.round((Number(String(tenderInput).replace(",", ".")) || 0) * 100);
+  const changeCents = tenderCents - dueCents;
+  const tenderOk =
+    payMethod === "tarjeta"
+      ? true
+      : payMethod === "efectivo"
+        ? tenderCents >= dueCents && dueCents > 0
+        : false;
+
+  const quickTenders = useMemo(() => {
+    const due = tableTotal;
+    if (!(due > 0)) return [];
+    const exact = Number(due.toFixed(2));
+    const tips = [exact];
+    for (const step of [5, 10, 20, 50, 100]) {
+      const rounded = Math.ceil(due / step) * step;
+      if (rounded > exact + 0.001) tips.push(Number(rounded.toFixed(2)));
+    }
+    return [...new Set(tips)].slice(0, 5);
+  }, [tableTotal]);
 
   const [tab, setTab] = useState(() =>
     sentOrders.length > 0 && mesaItemCount === 0 ? "pedido" : "anadir"
@@ -64,11 +87,33 @@ export default function RestaurantMesaOpsModal({
     return () => dialog.removeEventListener("cancel", onCancel);
   }, [onClose]);
 
-  const canPay = !busy && (mesaLines.length > 0 || sentOrders.length > 0);
+  const canPay = !busy && (mesaLines.length > 0 || sentOrders.length > 0) && tableTotal > 0;
   const clearLabel =
     mesaItemCount > 0 || sentOrders.length > 0
       ? t("restaurant.mesaClear")
       : t("restaurant.mesaLiberar");
+
+  function selectPayMethod(id) {
+    if (!canPay) return;
+    setPayMethod(id);
+    setConfirmClear(false);
+    if (id === "efectivo") {
+      setTenderInput(tableTotal > 0 ? tableTotal.toFixed(2) : "");
+    } else {
+      setTenderInput(tableTotal > 0 ? tableTotal.toFixed(2) : "");
+    }
+  }
+
+  function confirmPay() {
+    if (!payMethod || !tenderOk || busy) return;
+    const amountTendered = Number((tenderCents / 100).toFixed(2));
+    const changeDue = Number((Math.max(0, changeCents) / 100).toFixed(2));
+    onPay(payMethod, {
+      amountTendered,
+      changeDue,
+      amountDue: Number(tableTotal.toFixed(2))
+    });
+  }
 
   return (
     <dialog
@@ -307,7 +352,7 @@ export default function RestaurantMesaOpsModal({
             </span>
             <div className="restaurant-mesa-modal__pay-buttons">
               {DAKINIS_RESTAURANT_PAYMENT_IDS.map((id) => {
-                const selected = canPay && mesaClosePayment === id;
+                const selected = canPay && (payMethod || mesaClosePayment) === id;
                 return (
                   <button
                     key={id}
@@ -315,13 +360,77 @@ export default function RestaurantMesaOpsModal({
                     className={selected ? "btn" : "btn btn-outline"}
                     disabled={!canPay}
                     aria-disabled={!canPay}
-                    onClick={() => onPay(id)}
+                    onClick={() => selectPayMethod(id)}
                   >
                     {dakinisRestaurantPaymentLabel(id, t)}
                   </button>
                 );
               })}
             </div>
+
+            {canPay && payMethod ? (
+              <div className="restaurant-mesa-modal__tender">
+                <div className="restaurant-mesa-modal__tender-row">
+                  <span>{t("restaurant.mesaOpsAmountDue")}</span>
+                  <strong>{tableTotal.toFixed(2)} €</strong>
+                </div>
+                <label className="mockup-field restaurant-mesa-modal__tender-field">
+                  <span>
+                    {payMethod === "efectivo"
+                      ? t("restaurant.mesaOpsAmountTendered")
+                      : t("restaurant.mesaOpsAmountCard")}
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.01"
+                    value={tenderInput}
+                    disabled={busy || payMethod === "tarjeta"}
+                    onChange={(e) => setTenderInput(e.target.value)}
+                  />
+                </label>
+                {payMethod === "efectivo" ? (
+                  <>
+                    <div className="restaurant-mesa-modal__tender-chips">
+                      {quickTenders.map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          className="btn btn-outline restaurant-mesa-modal__tender-chip"
+                          disabled={busy}
+                          onClick={() => setTenderInput(amt.toFixed(2))}
+                        >
+                          {amt.toFixed(2)} €
+                        </button>
+                      ))}
+                    </div>
+                    <div
+                      className={
+                        changeCents < 0
+                          ? "restaurant-mesa-modal__tender-row restaurant-mesa-modal__tender-row--warn"
+                          : "restaurant-mesa-modal__tender-row restaurant-mesa-modal__tender-row--ok"
+                      }
+                    >
+                      <span>{t("restaurant.mesaOpsChange")}</span>
+                      <strong>
+                        {changeCents < 0
+                          ? t("restaurant.mesaOpsTenderShort")
+                          : `${(changeCents / 100).toFixed(2)} €`}
+                      </strong>
+                    </div>
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn restaurant-mesa-modal__tender-confirm"
+                  disabled={busy || !tenderOk}
+                  onClick={confirmPay}
+                >
+                  {t("restaurant.mesaOpsConfirmPay")}
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <div className="restaurant-mesa-modal__bar-more">

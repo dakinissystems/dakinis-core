@@ -55,8 +55,8 @@ export function RestaurantComandasMesasView(props) {
       onSendKitchen={(tableId, lines, notes) =>
         dakinisSubmitTableOrder(tableId, lines, notes, "cocina", "tarjeta")
       }
-      onCloseTable={(tableId, payMethod, lines, notes) =>
-        dakinisSubmitTableOrder(tableId, lines, notes, "entregada", payMethod)
+      onCloseTable={(tableId, payMethod, lines, notes, paymentMeta) =>
+        dakinisSubmitTableOrder(tableId, lines, notes, "entregada", payMethod, paymentMeta)
       }
       onSettleOpenOrders={dakinisSettleTableOpenOrders}
     />
