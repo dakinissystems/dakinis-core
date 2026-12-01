@@ -1787,6 +1787,7 @@ export default {
     mesaModalClose: "Close",
     mesaPayLabel: "Pay bill",
     mesaClear: "Clear table",
+    mesaLiberar: "Free table",
     kitchenQueue: "Kitchen queue"
   },
   system: {
