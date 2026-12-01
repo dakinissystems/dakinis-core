@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { DAKINIS_FERMINA_HOUSE_SLUG } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { useLocale } from "../context/LocaleContext.jsx";
-import { dakinisTenantJsonFetch } from "../services/api.js";
+import {
+  dakinisIsRestaurantRateLimited,
+  dakinisMarkRestaurantRateLimited,
+  dakinisTenantJsonFetch
+} from "../services/api.js";
 import { dakinisFetchRestaurantFloor } from "../services/restaurant-floor.js";
 import { dakinisEffectiveTenantSlug } from "../utils/tenantSlug.js";
 import { dakinisEmptyCart } from "../components/RestaurantComandasSection.shared.js";
@@ -131,13 +135,12 @@ export function useRestaurantComandasSection({
   const apiSessionRef = useRef(apiSession);
   apiSessionRef.current = apiSession;
   const inFlightRef = useRef(false);
-  const pausedUntilRef = useRef(0);
 
   const beginReload = useCallback(() => {
     const sess = apiSessionRef.current;
     if (!sessionToken || !sess?.token) return null;
     if (inFlightRef.current) return null;
-    if (Date.now() < pausedUntilRef.current) {
+    if (dakinisIsRestaurantRateLimited()) {
       dispatch({
         type: "setError",
         error: "El servicio limitó peticiones. Espera ~1 min y reintenta."
@@ -152,7 +155,7 @@ export function useRestaurantComandasSection({
   const endReload = useCallback((error) => {
     if (error) {
       if (error?.status === 429 || error?.code === "RATE_LIMIT_EXCEEDED") {
-        pausedUntilRef.current = Date.now() + 60_000;
+        dakinisMarkRestaurantRateLimited();
       }
       dispatch({
         type: "setError",
@@ -162,18 +165,14 @@ export function useRestaurantComandasSection({
     inFlightRef.current = false;
   }, [t]);
 
-  /** Carga completa (menú + pedidos + plano). Solo mount / reintento manual. */
+  /** Carga operativa (menú + pedidos + plano). Facturas van lazy al abrir esa pestaña. */
   const reload = useCallback(async () => {
     const sess = beginReload();
     if (!sess) return;
     try {
-      const needsInvoices = staffRole === "admin";
-      const [menuRes, ordersRes, invRes, floorState] = await Promise.all([
+      const [menuRes, ordersRes, floorState] = await Promise.all([
         dakinisTenantJsonFetch("/api/tenant/restaurant/menu", sess, fetchOpts),
         dakinisTenantJsonFetch("/api/tenant/restaurant/orders", sess, fetchOpts),
-        needsInvoices
-          ? dakinisTenantJsonFetch("/api/tenant/restaurant/invoices", sess, fetchOpts)
-          : Promise.resolve(null),
         dakinisFetchRestaurantFloor(sess, fetchOpts)
       ]);
       dispatch({
@@ -181,7 +180,6 @@ export function useRestaurantComandasSection({
         menu: Array.isArray(menuRes?.data?.menu) ? menuRes.data.menu : [],
         brand: menuRes?.data?.brand ?? null,
         orders: Array.isArray(ordersRes?.data?.orders) ? ordersRes.data.orders : [],
-        invoices: Array.isArray(invRes?.data?.invoices) ? invRes.data.invoices : [],
         tables: floorState.tables,
         tableSessions: floorState.sessions
       });
@@ -189,28 +187,21 @@ export function useRestaurantComandasSection({
     } catch (e) {
       endReload(e);
     }
-  }, [beginReload, endReload, fetchOpts, staffRole]);
+  }, [beginReload, endReload, fetchOpts]);
 
   /** Tras mutaciones: no re-pide menú (estable) — corta fan-out que dispara 429. */
   const reloadLive = useCallback(async () => {
     const sess = beginReload();
     if (!sess) return;
     try {
-      const needsInvoices = staffRole === "admin";
-      const [ordersRes, invRes, floorState] = await Promise.all([
+      const [ordersRes, floorState] = await Promise.all([
         dakinisTenantJsonFetch("/api/tenant/restaurant/orders", sess, fetchOpts),
-        needsInvoices
-          ? dakinisTenantJsonFetch("/api/tenant/restaurant/invoices", sess, fetchOpts)
-          : Promise.resolve(null),
         dakinisFetchRestaurantFloor(sess, fetchOpts)
       ]);
       dispatch({
         type: "patch",
         payload: {
           orders: Array.isArray(ordersRes?.data?.orders) ? ordersRes.data.orders : [],
-          ...(needsInvoices
-            ? { invoices: Array.isArray(invRes?.data?.invoices) ? invRes.data.invoices : [] }
-            : {}),
           tables: floorState.tables,
           tableSessions: floorState.sessions,
           error: "",
@@ -221,11 +212,29 @@ export function useRestaurantComandasSection({
     } catch (e) {
       endReload(e);
     }
-  }, [beginReload, endReload, fetchOpts, staffRole]);
+  }, [beginReload, endReload, fetchOpts]);
+
+  const reloadInvoices = useCallback(async () => {
+    const sess = apiSessionRef.current;
+    if (!sessionToken || !sess?.token) return;
+    if (dakinisIsRestaurantRateLimited()) return;
+    try {
+      const invRes = await dakinisTenantJsonFetch("/api/tenant/restaurant/invoices", sess, fetchOpts);
+      setInvoices(Array.isArray(invRes?.data?.invoices) ? invRes.data.invoices : []);
+    } catch (e) {
+      if (e?.status === 429 || e?.code === "RATE_LIMIT_EXCEEDED") {
+        dakinisMarkRestaurantRateLimited();
+      }
+    }
+  }, [sessionToken, fetchOpts]);
 
   useEffect(() => {
     reload();
   }, [reload]);
+
+  useEffect(() => {
+    if (comandasView === "facturas") reloadInvoices();
+  }, [comandasView, reloadInvoices]);
 
   const menuById = useMemo(() => {
     const list = Array.isArray(menu) ? menu : [];

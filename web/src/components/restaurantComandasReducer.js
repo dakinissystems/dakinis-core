@@ -30,7 +30,7 @@ export function restaurantComandasReducer(state, action) {
         menu: action.menu,
         brand: action.brand,
         orders: action.orders,
-        invoices: action.invoices,
+        ...(action.invoices !== undefined ? { invoices: action.invoices } : {}),
         tables: action.tables,
         tableSessions: action.tableSessions,
         error: "",
