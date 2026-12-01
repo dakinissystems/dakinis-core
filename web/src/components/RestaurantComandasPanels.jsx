@@ -117,7 +117,7 @@ export default function RestaurantComandasPanels({ ctx }) {
         </p>
       ) : null}
 
-      {opsMode && staffRole === "admin" && dataReady ? (
+      {opsMode && staffRole === "admin" && dataReady && comandasView !== "cierre" ? (
         <RestaurantCajaTpvSummary
           dayClose={dayClose}
           businessId={apiSessionBusinessId}
