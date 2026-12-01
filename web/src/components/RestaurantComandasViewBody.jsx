@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import FerminaKitchenOrderTime from "./FerminaKitchenOrderTime.jsx";
 import RestaurantMesasPanel from "./RestaurantMesasPanel.jsx";
 import {
@@ -417,14 +417,18 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
   const [busy, setBusy] = useState(false);
   const [closeError, setCloseError] = useState("");
   const [snapshot, setSnapshot] = useState(() => dakinisReadCashClose(businessId));
+  const sessionToken = apiSession?.token || "";
+  const apiSessionRef = useRef(apiSession);
+  apiSessionRef.current = apiSession;
 
   useEffect(() => {
     let cancelled = false;
     async function loadCashDay() {
-      if (!apiSession?.token) return;
+      const sess = apiSessionRef.current;
+      if (!sessionToken || !sess?.token) return;
       try {
         const { dakinisFetchCashDay } = await import("../utils/restaurantCashFloat.js");
-        const day = await dakinisFetchCashDay(apiSession, businessId);
+        const day = await dakinisFetchCashDay(sess, businessId);
         if (cancelled) return;
         setOpening(day.openingFloat);
         if (day.close) setSnapshot(day.close);
@@ -436,7 +440,8 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
     return () => {
       cancelled = true;
     };
-  }, [apiSession, businessId]);
+    // Token string — identidad del objeto apiSession remountaba cash-day → 429.
+  }, [businessId, sessionToken]);
   const countedNumber = Number(String(counted).replace(",", "."));
   const difference =
     expectedCash != null && Number.isFinite(countedNumber) ? Math.round((countedNumber - expectedCash) * 100) / 100 : null;

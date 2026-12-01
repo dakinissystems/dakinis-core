@@ -133,19 +133,39 @@ export function useRestaurantComandasSection({
   const inFlightRef = useRef(false);
   const pausedUntilRef = useRef(0);
 
-  const reload = useCallback(async () => {
+  const beginReload = useCallback(() => {
     const sess = apiSessionRef.current;
-    if (!sessionToken || !sess?.token) return;
-    if (inFlightRef.current) return;
+    if (!sessionToken || !sess?.token) return null;
+    if (inFlightRef.current) return null;
     if (Date.now() < pausedUntilRef.current) {
       dispatch({
         type: "setError",
         error: "El servicio limitó peticiones. Espera ~1 min y reintenta."
       });
-      return;
+      return null;
     }
     inFlightRef.current = true;
     dispatch({ type: "setError", error: "" });
+    return sess;
+  }, [sessionToken]);
+
+  const endReload = useCallback((error) => {
+    if (error) {
+      if (error?.status === 429 || error?.code === "RATE_LIMIT_EXCEEDED") {
+        pausedUntilRef.current = Date.now() + 60_000;
+      }
+      dispatch({
+        type: "setError",
+        error: error instanceof Error ? error.message : t("fermina.loadError")
+      });
+    }
+    inFlightRef.current = false;
+  }, [t]);
+
+  /** Carga completa (menú + pedidos + plano). Solo mount / reintento manual. */
+  const reload = useCallback(async () => {
+    const sess = beginReload();
+    if (!sess) return;
     try {
       const needsInvoices = staffRole === "admin";
       const [menuRes, ordersRes, invRes, floorState] = await Promise.all([
@@ -165,15 +185,43 @@ export function useRestaurantComandasSection({
         tables: floorState.tables,
         tableSessions: floorState.sessions
       });
+      endReload(null);
     } catch (e) {
-      if (e?.status === 429 || e?.code === "RATE_LIMIT_EXCEEDED") {
-        pausedUntilRef.current = Date.now() + 60_000;
-      }
-      dispatch({ type: "setError", error: e instanceof Error ? e.message : t("fermina.loadError") });
-    } finally {
-      inFlightRef.current = false;
+      endReload(e);
     }
-  }, [sessionToken, fetchOpts, staffRole, t]);
+  }, [beginReload, endReload, fetchOpts, staffRole]);
+
+  /** Tras mutaciones: no re-pide menú (estable) — corta fan-out que dispara 429. */
+  const reloadLive = useCallback(async () => {
+    const sess = beginReload();
+    if (!sess) return;
+    try {
+      const needsInvoices = staffRole === "admin";
+      const [ordersRes, invRes, floorState] = await Promise.all([
+        dakinisTenantJsonFetch("/api/tenant/restaurant/orders", sess, fetchOpts),
+        needsInvoices
+          ? dakinisTenantJsonFetch("/api/tenant/restaurant/invoices", sess, fetchOpts)
+          : Promise.resolve(null),
+        dakinisFetchRestaurantFloor(sess, fetchOpts)
+      ]);
+      dispatch({
+        type: "patch",
+        payload: {
+          orders: Array.isArray(ordersRes?.data?.orders) ? ordersRes.data.orders : [],
+          ...(needsInvoices
+            ? { invoices: Array.isArray(invRes?.data?.invoices) ? invRes.data.invoices : [] }
+            : {}),
+          tables: floorState.tables,
+          tableSessions: floorState.sessions,
+          error: "",
+          loaded: true
+        }
+      });
+      endReload(null);
+    } catch (e) {
+      endReload(e);
+    }
+  }, [beginReload, endReload, fetchOpts, staffRole]);
 
   useEffect(() => {
     reload();
@@ -312,7 +360,7 @@ export function useRestaurantComandasSection({
       setPrintDoc({ kind: "comanda", data: order });
       if (status === "cocina") dakinisPlayKitchenBell();
       if (staffRole === "cocina") setComandasView("activas");
-      await reload();
+      await reloadLive();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("fermina.orderError"));
     } finally {
@@ -352,7 +400,7 @@ export function useRestaurantComandasSection({
       setPrintDoc({ kind: "comanda", data: json?.data?.order });
       dakinisPlayKitchenBell();
       if (staffRole === "cocina") setComandasView("activas");
-      await reload();
+      await reloadLive();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("fermina.orderError"));
     } finally {
@@ -368,7 +416,7 @@ export function useRestaurantComandasSection({
         method: "PATCH",
         body: { status }
       });
-      await reload();
+      await reloadLive();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("fermina.statusError"));
     } finally {
@@ -397,7 +445,7 @@ export function useRestaurantComandasSection({
         });
       }
       await dakinisPatchTableSession(tableId, { cart: {}, notes: "" }, { clear: true });
-      await reload();
+      await reloadLive();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("fermina.orderError"));
     } finally {
@@ -430,7 +478,7 @@ export function useRestaurantComandasSection({
         body
       });
       setPrintDoc({ kind: "factura", data: json?.data?.invoice });
-      await reload();
+      await reloadLive();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("fermina.invoiceError"));
     } finally {

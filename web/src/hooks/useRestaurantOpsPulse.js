@@ -3,7 +3,8 @@ import { dakinisTenantJsonFetch } from "../services/api.js";
 import { dakinisFetchRestaurantFloor } from "../services/restaurant-floor.js";
 import { dakinisEffectiveTenantSlug } from "../utils/tenantSlug.js";
 
-const PULSE_INTERVAL_MS = 90_000;
+/** Badges del dock: largo a propósito — comandas ya refresca tras mutaciones. */
+const PULSE_INTERVAL_MS = 120_000;
 
 /**
  * Contadores vivos para badges del Command Dock.
@@ -94,9 +95,13 @@ export function useRestaurantOpsPulse({ apiSession, tenantSlugForVertical, activ
 
   useEffect(() => {
     if (!enabled || !token) return undefined;
-    reload();
+    // Retrasa el primer pulse: comandas ya pide orders+floor al montar (evita doble fan-out → 429).
+    const boot = window.setTimeout(reload, 3_000);
     const id = window.setInterval(reload, PULSE_INTERVAL_MS);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearTimeout(boot);
+      window.clearInterval(id);
+    };
   }, [reload, enabled, token]);
 
   const badges = useMemo(() => {
