@@ -38,16 +38,14 @@ const CLOSED_ORDER_STATUSES = new Set(["entregada", "cancelada", "cerrada"]);
 /**
  * Mesa ocupada si:
  * - hay ítems en el carrito de sesión, o
- * - la sesión sigue abierta (p. ej. enviada a cocina con carrito vacío), o
- * - hay una comanda abierta ligada al label de la mesa (recupera el caso clear prematuro).
+ * - hay notas de cocina, o
+ * - hay una comanda abierta ligada al label de la mesa.
+ * Sesión fantasma `{ cart: {}, notes: "" }` sin comandas → libre (se puede Liberar).
  */
 export function dakinisTableIsOccupied(session, table = null, openOrders = []) {
   if (dakinisTableItemCount(session?.cart) > 0) return true;
-  if (session && (session.openedAt || session.status === "open" || session.orderId)) return true;
-  // Sesión presente tras PATCH sin clear (carrito vacío pero mesa no cobrada)
-  if (session && typeof session === "object" && Object.prototype.hasOwnProperty.call(session, "cart")) {
-    return true;
-  }
+  if (String(session?.notes || "").trim()) return true;
+  if (session && (session.status === "open" || session.orderId)) return true;
   const label = String(table?.label || table?.id || "").trim();
   if (!label || !Array.isArray(openOrders) || openOrders.length === 0) return false;
   return openOrders.some((order) => {

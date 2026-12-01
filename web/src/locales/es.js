@@ -1790,6 +1790,7 @@ export default {
     mesaModalClose: "Cerrar",
     mesaPayLabel: "Pagar cuenta",
     mesaClear: "Vaciar mesa",
+    mesaLiberar: "Liberar mesa",
     kitchenQueue: "Cola de cocina"
   },
   system: {

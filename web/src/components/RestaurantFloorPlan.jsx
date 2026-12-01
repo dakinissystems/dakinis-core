@@ -347,11 +347,10 @@ function localeZoneLabel(zone, label) {
 }
 
 function dakinisSessionBusy(session, table, openOrders) {
-  // Inline mirror of dakinisTableIsOccupied — floor plan may not always receive openOrders.
+  // Mirror dakinisTableIsOccupied — ghost empty cart without open orders is libre.
   if (session?.cart && Object.values(session.cart).some((q) => Number(q) > 0)) return true;
-  if (session && typeof session === "object" && Object.prototype.hasOwnProperty.call(session, "cart")) {
-    return true;
-  }
+  if (String(session?.notes || "").trim()) return true;
+  if (session && (session.status === "open" || session.orderId)) return true;
   const label = String(table?.label || table?.id || "").trim();
   if (!label || !Array.isArray(openOrders) || !openOrders.length) return false;
   return openOrders.some((order) => {

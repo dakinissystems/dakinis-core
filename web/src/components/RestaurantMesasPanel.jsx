@@ -193,13 +193,24 @@ function RestaurantMesaModal({
                 Confirmar vaciado
               </button>
             ) : (
-              <button type="button" className="btn btn-outline" disabled={!mesaItemCount || busy} onClick={() => setConfirmClear(true)}>
-                {t("restaurant.mesaClear")}
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={busy}
+                onClick={() => setConfirmClear(true)}
+              >
+                {mesaItemCount > 0 || sentOrders.length > 0
+                  ? t("restaurant.mesaClear")
+                  : t("restaurant.mesaLiberar")}
               </button>
             )}
           </div>
           {confirmClear ? (
-            <p className="kpi-label">Vaciar quita los productos de esta mesa. No envía la comanda ni cobra.</p>
+            <p className="kpi-label">
+              {mesaItemCount > 0 || sentOrders.length > 0
+                ? "Vaciar quita los productos de esta mesa. No envía la comanda ni cobra."
+                : "Liberar cierra la sesión vacía de esta mesa (cuenta fantasma)."}
+            </p>
           ) : null}
 
           <div className="restaurant-mesa-modal__pay">
@@ -393,7 +404,10 @@ export default function RestaurantMesasPanel({
           onSendKitchen={() => onSendKitchen(selectedTableId, mesaLines, mesaNotes)}
           onPay={handlePay}
           onClear={() => {
-            onSessionsChange({ ...sessions, [selectedTableId]: { cart: {}, notes: "" } });
+            // Drop local session key — leaving { cart: {} } kept the mesa as CUENTA fantasma.
+            const next = { ...sessions };
+            delete next[selectedTableId];
+            onSessionsChange(next);
             onSessionPatch?.(selectedTableId, { cart: {}, notes: "" }, { clear: true });
           }}
         />

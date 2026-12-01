@@ -243,7 +243,14 @@ export function useRestaurantComandasSection({
   }
 
   async function dakinisPatchTableSession(tableId, session, opts = {}) {
-    setTableSessions((prev) => ({ ...prev, [tableId]: { cart: session.cart, notes: session.notes } }));
+    setTableSessions((prev) => {
+      if (opts.clear) {
+        const next = { ...prev };
+        delete next[tableId];
+        return next;
+      }
+      return { ...prev, [tableId]: { cart: session.cart, notes: session.notes } };
+    });
     if (!apiSession?.token) return;
     try {
       await dakinisTenantJsonFetch(

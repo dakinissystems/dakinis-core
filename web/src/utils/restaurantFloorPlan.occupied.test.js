@@ -20,6 +20,18 @@ test("comanda entregada no ocupa la mesa", () => {
   assert.equal(dakinisTableIsOccupied(null, { label: "Salón 1" }, orders), false);
 });
 
-test("sesión con carrito vacío (post-envío) sigue ocupada", () => {
-  assert.equal(dakinisTableIsOccupied({ cart: {}, notes: "" }, { label: "Salón 1" }, []), true);
+test("sesión fantasma vacía sin comandas queda libre", () => {
+  assert.equal(dakinisTableIsOccupied({ cart: {}, notes: "" }, { label: "Salón 1" }, []), false);
+});
+
+test("sesión vacía con comanda en cocina sigue ocupada", () => {
+  const orders = [{ table: "Salón 1", status: "cocina", orderNumber: 1 }];
+  assert.equal(dakinisTableIsOccupied({ cart: {}, notes: "" }, { label: "Salón 1" }, orders), true);
+});
+
+test("notas de cocina mantienen la mesa ocupada", () => {
+  assert.equal(
+    dakinisTableIsOccupied({ cart: {}, notes: "sin hielo" }, { label: "Salón 1" }, []),
+    true
+  );
 });
