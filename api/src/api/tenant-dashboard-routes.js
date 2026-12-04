@@ -42,9 +42,16 @@ export function dakinisDashboardKpiValues(businessType, signals) {
   const type = String(businessType || "").toLowerCase();
 
   if (HOSPITALITY_KPI_TYPES.has(type)) {
+    const salesToday = signals.salesToday;
+    const tablesOccupied = signals.tablesOccupied;
     return {
-      mesas_ocupadas: "Datos no disponibles",
-      ventas_hoy: "Datos no disponibles",
+      // I-6: floor + pedidos cerrados (antes hardcode «Datos no disponibles»)
+      mesas_ocupadas:
+        tablesOccupied == null ? "Datos no disponibles" : String(Number(tablesOccupied) || 0),
+      ventas_hoy:
+        salesToday == null || !Number.isFinite(Number(salesToday))
+          ? "Datos no disponibles"
+          : `${Number(salesToday).toFixed(2)} €`,
       comandas_abiertas: String(open),
       stock_alertas: String(lowStock),
       // I-7 Panel: same split as Hub Atención / StockSummary
@@ -81,11 +88,22 @@ export function dakinisDashboardKpiValues(businessType, signals) {
   };
 }
 
-function dakinisFinanceSummaryFromSignals() {
+/** I-6: ingresos 30d desde pedidos cerrados cuando hay señal; sin margen hasta coste. */
+export function dakinisFinanceSummaryFromSignals(signals = {}) {
+  const incomeRaw = signals.sales30d;
+  if (incomeRaw == null || !Number.isFinite(Number(incomeRaw))) {
+    return {
+      available: false,
+      currency: "EUR",
+      periodDays: 30
+    };
+  }
   return {
-    available: false,
+    available: true,
     currency: "EUR",
-    periodDays: 30
+    periodDays: 30,
+    income: Math.round(Number(incomeRaw) * 100) / 100,
+    marginPct: null
   };
 }
 
@@ -162,7 +180,8 @@ export async function dakinisHandleTenantDashboardRoute(req, rawBody, path) {
   }
 
   if (path === "/api/v1/tenant/finance/summary" && req.method === "GET") {
-    const summary = dakinisFinanceSummaryFromSignals();
+    const signals = await dakinisGatherTenantSignals(business.id, business.type);
+    const summary = dakinisFinanceSummaryFromSignals(signals);
     return dakinisJsonSuccess({ summary }, business.type, dakinisMeta(req));
   }
 
