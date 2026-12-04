@@ -1,33 +1,38 @@
 /**
- * InventoryService — facade + contrato spike inventario inteligente (2026-12-04).
+ * InventoryService — stock facade + sale deduct on OrderPaid (flagged).
  *
- * Hoy: stock/scan/purchase/production viven en api/tenant-restaurant.js.
- * Spike: contrato de descuento BOM al cobrar (sin wire completo a OrderPaid).
+ * Config: business.config_json.hospitality.saleDeductMode
+ *   - off (default): no-op
+ *   - soft: deduct BOM even if stock goes negative; never blocks cobro
+ *   - hard: reserved (same as soft for now; blocking pay needs OrderService gate)
  *
- * Diseño aprobado en docs/TEMP-OPORTUNIDADES-FUNCIONALES.md §10:
- * 1. Mapear menuId → recipeSlug vía tenant_menu_items.meta_json.recipeSlug
- * 2. Escuchar OrderPaid (ADR-014); no acoplar deduct dentro de OrderService
- * 3. plan = dakinisRestaurantSalePlanFromOrderLines (1 venta = 1 batch)
- * 4. Movimientos con reference_id = SaleDeduct:{orderId} (idempotente)
- * 5. Modo v1: soft (no bloquea cobro); unresolved = skip + log
- *
- * @see shared/catalog/restaurant-kitchen.js — dakinisRestaurantSalePlanFromOrderLines
+ * @see docs/TEMP-OPORTUNIDADES-FUNCIONALES.md §10.1
  */
 
+import { dakinisQueryAll, dakinisQueryOne } from "../../db/query.js";
 import {
   dakinisMenuMetaRecipeSlug,
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantSalePlanFromOrderLines,
   dakinisSaleDeductReferenceId
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import {
+  DAKINIS_HOSPITALITY_EVENTS,
+  dakinisHospitalityOn
+} from "./events.js";
 
 export const DAKINIS_INVENTORY_SERVICE = {
-  /** @deprecated use tenant-restaurant stock handlers until Phase 2 move */
-  note: "Stock/scan/purchase remain in api/tenant-restaurant.js; sale deduct listens to OrderPaid (spike)"
+  note: "Sale deduct listens to OrderPaid when hospitality.saleDeductMode is soft|hard"
+};
+
+export const DAKINIS_SALE_DEDUCT_WIRE = {
+  event: "OrderPaid",
+  referencePrefix: "SaleDeduct:",
+  modeDefault: "off",
+  status: "wired"
 };
 
 /**
- * Resuelve mapa menuId → recipeSlug desde filas de menú (id + meta_json parseado).
  * @param {Array<{ id: string, meta?: object, meta_json?: string }>} menuItems
  * @returns {Record<string, string>}
  */
@@ -51,8 +56,7 @@ export function dakinisBuildMenuRecipeMap(menuItems = []) {
 }
 
 /**
- * Calcula consumo previsto de un pedido cobrado (puro; sin tocar DB).
- * @param {{ lines?: Array }} order
+ * @param {{ lines?: Array, id?: string, orderId?: string }} order
  * @param {Record<string, string>} recipeSlugByMenuId
  * @param {Array} recipes
  */
@@ -72,16 +76,165 @@ export function dakinisPreviewSaleDeduct(order, recipeSlugByMenuId, recipes) {
 }
 
 /**
- * Wire pendiente (no registrar hasta decisión piloto / flag):
- * dakinisHospitalityOn(OrderPaid, async (p) => {
- *   if already moved for SaleDeduct:{orderId} → return
- *   preview → dakinisAdjustStock(-qty, reason: "venta", referenceId)
- *   emit StockReduced (ya lo hace adjust)
- * })
+ * @param {unknown} raw
+ * @returns {"off"|"soft"|"hard"}
  */
-export const DAKINIS_SALE_DEDUCT_WIRE = {
-  event: "OrderPaid",
-  referencePrefix: "SaleDeduct:",
-  modeDefault: "off", // off | soft | hard
-  status: "spike_designed"
-};
+export function dakinisNormalizeSaleDeductMode(raw) {
+  const mode = String(raw || "off").trim().toLowerCase();
+  if (mode === "soft" || mode === "hard") return mode;
+  return "off";
+}
+
+async function dakinisLoadSaleDeductMode(businessId) {
+  const biz = await dakinisQueryOne(`SELECT config_json FROM business WHERE id = ?`, [businessId]);
+  let config = {};
+  try {
+    config = JSON.parse(biz?.config_json || "{}");
+  } catch {
+    config = {};
+  }
+  return dakinisNormalizeSaleDeductMode(config?.hospitality?.saleDeductMode);
+}
+
+async function dakinisSaleDeductAlreadyApplied(businessId, referenceId) {
+  if (!referenceId) return false;
+  const row = await dakinisQueryOne(
+    `SELECT id FROM tenant_stock_movements WHERE business_id = ? AND reference_id = ? LIMIT 1`,
+    [businessId, referenceId]
+  );
+  return Boolean(row?.id);
+}
+
+async function dakinisLoadRecipes(businessId) {
+  const rows = await dakinisQueryAll(
+    `SELECT slug, name, output_quantity, lines_json FROM tenant_recipes WHERE business_id = ?`,
+    [businessId]
+  );
+  return rows.map((r) => {
+    let lines = [];
+    try {
+      lines = JSON.parse(r.lines_json || "[]");
+    } catch {
+      lines = [];
+    }
+    return {
+      slug: r.slug,
+      name: r.name,
+      outputQuantity: r.output_quantity,
+      lines
+    };
+  });
+}
+
+async function dakinisLoadMenuRecipeMap(businessId) {
+  const rows = await dakinisQueryAll(
+    `SELECT id, meta_json FROM tenant_menu_items WHERE business_id = ?`,
+    [businessId]
+  );
+  return dakinisBuildMenuRecipeMap(rows);
+}
+
+async function dakinisLoadOrderPayload(businessId, orderId) {
+  const row = await dakinisQueryOne(
+    `SELECT id, payload FROM tenant_records WHERE id = ? AND business_id = ? AND entity = 'restaurant_order'`,
+    [orderId, businessId]
+  );
+  if (!row) return null;
+  try {
+    const payload = JSON.parse(row.payload || "{}");
+    return { id: row.id, ...payload };
+  } catch {
+    return { id: row.id };
+  }
+}
+
+/**
+ * Apply BOM deduct for a paid order when mode !== off.
+ * @param {{ businessId: string, orderId: string }} p
+ */
+export async function dakinisApplySaleDeductForOrder(p) {
+  const businessId = String(p?.businessId || "").trim();
+  const orderId = String(p?.orderId || "").trim();
+  if (!businessId || !orderId) {
+    return { skipped: true, reason: "missing_ids" };
+  }
+
+  const mode = await dakinisLoadSaleDeductMode(businessId);
+  if (mode === "off") {
+    return { skipped: true, reason: "mode_off" };
+  }
+
+  const referenceId = dakinisSaleDeductReferenceId(orderId);
+  if (await dakinisSaleDeductAlreadyApplied(businessId, referenceId)) {
+    return { skipped: true, reason: "already_applied", referenceId };
+  }
+
+  const order = await dakinisLoadOrderPayload(businessId, orderId);
+  if (!order) {
+    return { skipped: true, reason: "order_not_found", referenceId };
+  }
+
+  const [recipes, recipeSlugByMenuId] = await Promise.all([
+    dakinisLoadRecipes(businessId),
+    dakinisLoadMenuRecipeMap(businessId)
+  ]);
+  const preview = dakinisPreviewSaleDeduct(order, recipeSlugByMenuId, recipes);
+  if (!preview.plan.length) {
+    return {
+      skipped: true,
+      reason: "no_mapped_lines",
+      referenceId,
+      unresolved: preview.unresolved,
+      skippedLines: preview.skipped
+    };
+  }
+
+  const { dakinisAdjustStock } = await import("../../api/tenant-restaurant.js");
+  const stockBySlug = await dakinisQueryAll(
+    `SELECT id, slug FROM tenant_stock_items WHERE business_id = ?`,
+    [businessId]
+  );
+  const idBySlug = Object.fromEntries(stockBySlug.map((r) => [r.slug, r.id]));
+
+  const applied = [];
+  for (const [slug, qty] of Object.entries(preview.needed)) {
+    const itemId = idBySlug[slug];
+    if (!itemId || !(qty > 0)) continue;
+    await dakinisAdjustStock(businessId, itemId, -qty, "venta", referenceId);
+    applied.push({ slug, qty });
+  }
+
+  if (preview.unresolved.length || preview.skipped.length) {
+    console.info("[hospitality:sale-deduct] partial", {
+      businessId,
+      orderId,
+      unresolved: preview.unresolved,
+      skipped: preview.skipped
+    });
+  }
+
+  return {
+    ok: true,
+    mode,
+    referenceId,
+    applied,
+    unresolved: preview.unresolved,
+    skipped: preview.skipped
+  };
+}
+
+let saleDeductRegistered = false;
+
+/** Register once from hospitality event bootstrap. */
+export function dakinisRegisterSaleDeductListener() {
+  if (saleDeductRegistered) return;
+  saleDeductRegistered = true;
+  dakinisHospitalityOn(DAKINIS_HOSPITALITY_EVENTS.OrderPaid, (p) => {
+    dakinisApplySaleDeductForOrder(p).catch((err) => {
+      console.warn(
+        "[hospitality:sale-deduct]",
+        err instanceof Error ? err.message : err
+      );
+    });
+  });
+}

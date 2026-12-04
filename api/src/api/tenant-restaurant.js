@@ -261,7 +261,8 @@ export async function dakinisSyncLowStockToHub(businessId) {
   return rows.length;
 }
 
-async function dakinisAdjustStock(businessId, itemId, delta, reason, referenceId) {
+/** Exported for InventoryService sale-deduct (OrderPaid). */
+export async function dakinisAdjustStock(businessId, itemId, delta, reason, referenceId) {
   await dakinisRun(
     `UPDATE tenant_stock_items SET quantity = quantity + ?, updated_at = ${dakinisSqlTimestampNow()} WHERE id = ? AND business_id = ?`,
     [delta, itemId, businessId]

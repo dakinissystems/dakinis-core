@@ -126,4 +126,12 @@ export function dakinisEnsureHospitalityEventDefaults() {
         err instanceof Error ? err.message : err
       );
     });
+  import("../InventoryService.js")
+    .then((m) => m.dakinisRegisterSaleDeductListener())
+    .catch((err) => {
+      console.warn(
+        "[hospitality] sale deduct listener failed to register:",
+        err instanceof Error ? err.message : err
+      );
+    });
 }
