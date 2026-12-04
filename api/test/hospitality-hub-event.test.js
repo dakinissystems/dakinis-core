@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dakinisHospitalityHubEventRequest } from "../src/modules/hospitality/hub-timeline-bridge.js";
 
-test("sin JWT no hay evento de Hub", () => {
+test("sin JWT ni worker no hay evento de Hub", () => {
   assert.equal(dakinisHospitalityHubEventRequest("sale.completed", { amount: 12 }, ""), null);
 });
 
@@ -30,4 +30,24 @@ test("el evento lleva el JWT y no nombra a una persona", () => {
   assert.equal(request.body.payload.businessId, undefined);
   assert.equal(request.body.payload.workspaceSlug, "heladeria-copernico");
   assert.equal(request.body.payload.amount, 12);
+});
+
+test("resumen con worker key no envía actor ni identidad", () => {
+  const request = dakinisHospitalityHubEventRequest(
+    "stock.summary",
+    {
+      count: 9,
+      workspaceSlug: "heladeria-copernico",
+      userId: "person",
+      businessId: "biz",
+    },
+    "",
+    { workerKey: "worker-secret" }
+  );
+  assert.equal(request.headers["X-Dakinis-Worker"], "worker-secret");
+  assert.equal(request.headers["X-Dakinis-Actor"], undefined);
+  assert.equal(request.body.payload.userId, undefined);
+  assert.equal(request.body.payload.businessId, undefined);
+  assert.equal(request.body.payload.workspaceSlug, "heladeria-copernico");
+  assert.equal(request.body.payload.count, 9);
 });

@@ -20,21 +20,26 @@ const IDENTITY_KEYS = ["userId", "user_id", "platformUserId", "tenantId", "busin
 
 /**
  * El evento no nombra personas. Internal atribuye el userId al JWT y copia
- * la fila a los miembros de ese workspace.
+ * la fila a los miembros de ese workspace. Sin JWT, X-Dakinis-Worker + workspaceSlug
+ * permite fan-out de resúmenes (stock/order.summary) a los miembros del slug.
  * @param {string} event
  * @param {object} payload
  * @param {string} actorToken
+ * @param {{ workerKey?: string }} [opts]
  */
-export function dakinisHospitalityHubEventRequest(event, payload, actorToken) {
+export function dakinisHospitalityHubEventRequest(event, payload, actorToken, opts = {}) {
   const token = String(actorToken || "").trim();
-  if (!token) return null;
+  const workerKey = String(opts.workerKey || "").trim();
+  if (!token && !workerKey) return null;
   const clean = { ...(payload && typeof payload === "object" ? payload : {}), product: "core" };
   for (const key of IDENTITY_KEYS) delete clean[key];
+  const headers = {
+    "Content-Type": "application/json",
+  };
+  if (token) headers["X-Dakinis-Actor"] = token;
+  else headers["X-Dakinis-Worker"] = workerKey;
   return {
-    headers: {
-      "Content-Type": "application/json",
-      "X-Dakinis-Actor": token,
-    },
+    headers,
     body: {
       event,
       source: "core-hospitality",
@@ -72,12 +77,24 @@ async function resolveBusinessSlug(businessId) {
   }
 }
 
-async function postHubEvent(event, payload, businessId) {
+/**
+ * @param {string} event
+ * @param {object} payload
+ * @param {string} businessId
+ * @param {{ preferWorker?: boolean }} [opts]
+ */
+async function postHubEvent(event, payload, businessId, opts = {}) {
   const slug = await resolveBusinessSlug(businessId);
+  const workerKey = String(process.env.DAKINIS_WORKER_KEY || "").trim();
+  const actor = dakinisCurrentActorToken();
+  // Resúmenes agregados: preferir worker (no dependen del IdP del browser).
+  // Resto: actor si hay; si no, worker como fallback.
+  const useWorker = Boolean(opts.preferWorker && workerKey) || (!actor && Boolean(workerKey));
   const request = dakinisHospitalityHubEventRequest(
     event,
     { ...payload, ...(slug ? { workspaceSlug: slug } : {}) },
-    dakinisCurrentActorToken()
+    useWorker ? "" : actor,
+    { workerKey: useWorker ? workerKey : "" }
   );
   if (!request) return { skipped: true, reason: "no_actor" };
   if (!dakinisInternalConfigured()) {
@@ -91,6 +108,31 @@ async function postHubEvent(event, payload, businessId) {
     });
     if (!res.ok) {
       console.warn("[hospitality:hub-bridge] POST /events", event, res.status, res.data);
+      // Si el actor IdP falla (401) y hay worker, reintentar como publicación de servicio.
+      if (
+        !useWorker &&
+        workerKey &&
+        (res.status === 401 || res.status === 403) &&
+        (event === "stock.summary" || event === "order.summary")
+      ) {
+        const retry = dakinisHospitalityHubEventRequest(
+          event,
+          { ...payload, ...(slug ? { workspaceSlug: slug } : {}) },
+          "",
+          { workerKey }
+        );
+        if (retry) {
+          const again = await dakinisInternalRequest("/events", {
+            method: "POST",
+            headers: retry.headers,
+            body: JSON.stringify(retry.body),
+          });
+          if (!again.ok) {
+            console.warn("[hospitality:hub-bridge] POST /events retry worker", event, again.status, again.data);
+          }
+          return again;
+        }
+      }
     }
     return res;
   } catch (err) {
@@ -208,7 +250,8 @@ async function onStockSummary(p) {
       at: p.at || new Date().toISOString(),
       source: "tenant_stock_items",
     },
-    p.businessId
+    p.businessId,
+    { preferWorker: true }
   );
 }
 
@@ -224,7 +267,8 @@ async function onOrderSummary(p) {
       at: p.at || new Date().toISOString(),
       source: "restaurant_orders",
     },
-    p.businessId
+    p.businessId,
+    { preferWorker: true }
   );
 }
 
