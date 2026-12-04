@@ -345,3 +345,68 @@ export function dakinisRestaurantValidatePlan(plan, recipes, stockBySlug) {
   }
   return { ok: shortages.length === 0, needed, shortages };
 }
+
+/**
+ * Spike inventario inteligente (2026-12-04): enlace menú → receta.
+ * Convención: `meta.recipeSlug` en tenant_menu_items (sin migración).
+ * @param {unknown} meta
+ * @returns {string|null}
+ */
+export function dakinisMenuMetaRecipeSlug(meta) {
+  if (!meta || typeof meta !== "object") return null;
+  const slug = typeof meta.recipeSlug === "string" ? meta.recipeSlug.trim() : "";
+  return slug || null;
+}
+
+/**
+ * Plan de consumo al vender (1 unidad de menú = 1 batch de la receta vinculada).
+ * No divide por outputQuantity: la receta de venta debe definir BOM por ración/plato.
+ * Recetas de producción por lote (p.ej. 36 empanadas) se vinculan a un plato “docena/lote”
+ * o se duplican como receta de ración.
+ *
+ * @param {Array<{ menuId?: string, qty?: number }>} lines
+ * @param {Record<string, string>} recipeSlugByMenuId — menuId → recipeSlug
+ * @param {Array<{ slug: string }>} [recipes] — si se pasa, valida que el slug exista
+ * @returns {{
+ *   plan: Array<{ recipeSlug: string, batches: number }>,
+ *   skipped: Array<{ menuId: string, qty: number, reason: string }>,
+ *   unresolved: Array<{ menuId: string, qty: number }>
+ * }}
+ */
+export function dakinisRestaurantSalePlanFromOrderLines(lines, recipeSlugByMenuId = {}, recipes) {
+  const planMap = new Map();
+  const skipped = [];
+  const unresolved = [];
+  const known =
+    Array.isArray(recipes) && recipes.length
+      ? new Set(recipes.map((r) => r.slug).filter(Boolean))
+      : null;
+
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const menuId = typeof line?.menuId === "string" ? line.menuId.trim() : "";
+    const qty = Number(line?.qty);
+    if (!menuId || !Number.isFinite(qty) || qty <= 0) {
+      skipped.push({ menuId: menuId || "?", qty: Number.isFinite(qty) ? qty : 0, reason: "invalid_line" });
+      continue;
+    }
+    const recipeSlug = recipeSlugByMenuId[menuId];
+    if (!recipeSlug) {
+      unresolved.push({ menuId, qty });
+      continue;
+    }
+    if (known && !known.has(recipeSlug)) {
+      skipped.push({ menuId, qty, reason: `unknown_recipe:${recipeSlug}` });
+      continue;
+    }
+    planMap.set(recipeSlug, (planMap.get(recipeSlug) || 0) + qty);
+  }
+
+  const plan = [...planMap.entries()].map(([recipeSlug, batches]) => ({ recipeSlug, batches }));
+  return { plan, skipped, unresolved };
+}
+
+/** reference_id estable para movimientos de venta (idempotencia OrderPaid). */
+export function dakinisSaleDeductReferenceId(orderId) {
+  const id = String(orderId || "").trim();
+  return id ? `SaleDeduct:${id}` : null;
+}
