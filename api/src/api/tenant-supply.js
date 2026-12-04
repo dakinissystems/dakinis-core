@@ -30,13 +30,10 @@ export function dakinisRequireTenantJwt(req) {
     };
     return null;
   }
-  const hasBearer = Boolean(
-    req.headers?.authorization || req.headers?.Authorization
-  );
   return dakinisJsonError(
     403,
     "FORBIDDEN",
-    `Gestiona entregas y alertas iniciando sesion en el negocio (JWT). La API key maestra solo permite lectura. [dbg method=${auth?.method || "none"} bearer=${hasBearer} user=${Boolean(req.user?.id)}]`
+    "Gestiona entregas y alertas iniciando sesion en el negocio (JWT). La API key maestra solo permite lectura."
   );
 }
 
