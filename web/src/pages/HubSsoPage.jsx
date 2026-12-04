@@ -139,11 +139,39 @@ export default function HubSsoPage() {
           throw new Error(t("login.errors.idpTenant") || "Falta el negocio (tenant) para el exchange.");
         }
 
-        const json = await dakinisPublicJsonFetch("/api/auth/exchange", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${idp.token}` },
-          body: { businessSlug: tenantRef }
-        });
+        let json;
+        try {
+          json = await dakinisPublicJsonFetch("/api/auth/exchange", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${idp.token}` },
+            body: { businessSlug: tenantRef }
+          });
+        } catch (exchangeErr) {
+          // Hint/JWT slug stale (e.g. Auth "default") — fall back to membership list once.
+          if (
+            exchangeErr instanceof DakinisApiError &&
+            exchangeErr.code === "UNKNOWN_TENANT" &&
+            !tenantHint
+          ) {
+            const listed = await dakinisPublicJsonFetch("/api/auth/tenants", {
+              method: "POST",
+              headers: { Authorization: `Bearer ${idp.token}` }
+            });
+            const tenants = Array.isArray(listed?.data?.tenants) ? listed.data.tenants : [];
+            if (tenants.length === 1 && tenants[0]?.slug) {
+              tenantRef = String(tenants[0].slug);
+              json = await dakinisPublicJsonFetch("/api/auth/exchange", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${idp.token}` },
+                body: { businessSlug: tenantRef }
+              });
+            } else {
+              throw exchangeErr;
+            }
+          } else {
+            throw exchangeErr;
+          }
+        }
         const payload = json?.data;
         if (!payload?.token || !payload?.business?.type) {
           throw new Error(t("login.errors.incomplete") || "Exchange incompleto");
