@@ -25,6 +25,8 @@ export function dakinisSignUserToken(userRow) {
       tenant: bid,
       tenantId: bid,
       bid,
+      // Legacy claim still emitted by some prod builds; keep for decode parity.
+      businessId: bid,
       role: userRow.role,
       email: userRow.email,
       permissions: [],
@@ -52,7 +54,9 @@ export function dakinisAuthenticateTenant(req, business) {
             ? payload.tenant
             : typeof payload.tenantId === "string"
               ? payload.tenantId
-              : "";
+              : typeof payload.businessId === "string"
+                ? payload.businessId
+                : "";
       const bid = bidRaw;
       if (bid !== business.id) {
         return dakinisJsonError(

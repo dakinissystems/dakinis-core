@@ -21,7 +21,7 @@ export function dakinisReadBearerToken(req) {
   return authHeader.slice(7).trim();
 }
 
-function dakinisExtractCoreJwtTenantIdentity(payload) {
+export function dakinisExtractCoreJwtTenantIdentity(payload) {
   const tenantId =
     typeof payload.tenant === "string"
       ? payload.tenant
@@ -29,7 +29,9 @@ function dakinisExtractCoreJwtTenantIdentity(payload) {
         ? payload.tenantId
         : typeof payload.bid === "string"
           ? payload.bid
-          : "";
+          : typeof payload.businessId === "string"
+            ? payload.businessId
+            : "";
   return {
     userId: typeof payload.sub === "string" ? payload.sub : "",
     email: typeof payload.email === "string" ? payload.email : "",
