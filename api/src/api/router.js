@@ -16,7 +16,13 @@ import {
   dakinisNormalizeCommercialPlan
 } from "@dakinis/shared/catalog/plan-modules.js";
 import { resolveTenantCapabilities } from "@dakinis/shared/catalog/product-capabilities.js";
-import { dakinisHandleAuthLogin, dakinisHandleAuthExchange, dakinisHandleAuthTenants, dakinisHandleMe } from "./auth-routes.js";
+import {
+  dakinisHandleAuthLogin,
+  dakinisHandleAuthExchange,
+  dakinisHandleAuthTenants,
+  dakinisHandleAuthBootstrapTenant,
+  dakinisHandleMe,
+} from "./auth-routes.js";
 import { dakinisPublishEvent } from "../lib/event-bus.js";
 import { dakinisPostgresSchema } from "../db/schema-config.js";
 import { dakinisIsSupabasePoolerUrl } from "../db/postgres-connection.js";
@@ -81,6 +87,10 @@ export async function dakinisHandleAuthExchangeRequest(req, rawBody) {
 
 export async function dakinisHandleAuthTenantsRequest(req) {
   return dakinisHandleAuthTenants(req);
+}
+
+export async function dakinisHandleAuthBootstrapTenantRequest(req, rawBody) {
+  return dakinisHandleAuthBootstrapTenant(req, rawBody);
 }
 
 export async function dakinisHandleMeRequest(req) {

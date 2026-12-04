@@ -16,6 +16,7 @@ import {
 } from "./platform-user-bridge.js";
 import { dakinisPublishEvent } from "../lib/event-bus.js";
 import { dakinisIsDemoAccountEmail } from "./demo-accounts.js";
+export { dakinisHandleAuthBootstrapTenant } from "./auth-bootstrap-tenant.js";
 
 function dakinisParseLoginBody(rawBody) {
   if (!rawBody) return {};
