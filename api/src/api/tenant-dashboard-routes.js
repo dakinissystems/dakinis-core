@@ -102,8 +102,8 @@ export function dakinisFinanceSummaryFromSignals(signals = {}) {
     available: true,
     currency: "EUR",
     periodDays: 30,
-    income: Math.round(Number(incomeRaw) * 100) / 100,
-    marginPct: null
+    income: Math.round(Number(incomeRaw) * 100) / 100
+    // marginPct omitted until cost exists (null was rendering as «Margen null%» on stale web)
   };
 }
 

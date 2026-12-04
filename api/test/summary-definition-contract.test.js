@@ -168,6 +168,6 @@ describe("I-6 closed sales + finance summary", () => {
     const summary = dakinisFinanceSummaryFromSignals({ sales30d: 30.43 });
     assert.equal(summary.available, true);
     assert.equal(summary.income, 30.43);
-    assert.equal(summary.marginPct, null);
+    assert.equal("marginPct" in summary, false);
   });
 });
