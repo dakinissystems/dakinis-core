@@ -123,7 +123,11 @@ function DashboardGroups({ t, growth, finance, kpis, hospitality, openKpi, panel
                       {finance.available && finance.income != null ? (
                         <>
                           <p className="kpi-value">{finance.income} €</p>
-                          <p className="kpi-label">{t("app.dashboard.margin", { pct: finance.marginPct })}</p>
+                          {finance.marginPct != null ? (
+                            <p className="kpi-label">{t("app.dashboard.margin", { pct: finance.marginPct })}</p>
+                          ) : (
+                            <p className="kpi-label">Pedidos cerrados · 30 días</p>
+                          )}
                         </>
                       ) : (
                         <>

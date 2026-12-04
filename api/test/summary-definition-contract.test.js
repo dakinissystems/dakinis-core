@@ -5,8 +5,15 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { dakinisDashboardKpiValues } from "../src/api/tenant-dashboard-routes.js";
+import {
+  dakinisDashboardKpiValues,
+  dakinisFinanceSummaryFromSignals
+} from "../src/api/tenant-dashboard-routes.js";
 import { dakinisCountOpenRestaurantOrders } from "../src/modules/hospitality/OrderService.js";
+import {
+  dakinisIsClosedSaleOrder,
+  dakinisSumClosedOrderSales
+} from "../src/api/tenant-signals.js";
 
 /** Same predicate as tenant-signals.js openOrders (must stay in sync). */
 function dakinisSignalsOpenOrderPredicate(payload) {
@@ -116,5 +123,51 @@ describe("StockSummary definition v1 (low stock products)", () => {
       assert.equal(kpis.stock_alertas_warning, "2", type);
       assert.equal(kpis.comandas_abiertas, "2", type);
     }
+  });
+
+  it("I-6 Panel hospitality KPIs use floor + closed sales signals", () => {
+    const kpis = dakinisDashboardKpiValues("heladeria", {
+      openOrders: 0,
+      lowStock: 9,
+      lowStockCritical: 9,
+      lowStockWarning: 0,
+      tablesOccupied: 0,
+      salesToday: 2.5
+    });
+    assert.equal(kpis.mesas_ocupadas, "0");
+    assert.equal(kpis.ventas_hoy, "2.50 €");
+    assert.equal(kpis.comandas_abiertas, "0");
+  });
+});
+
+describe("I-6 closed sales + finance summary", () => {
+  it("counts entregada/cerrada and ignores cancelada", () => {
+    assert.equal(dakinisIsClosedSaleOrder({ status: "entregada", total: 2.5 }), true);
+    assert.equal(dakinisIsClosedSaleOrder({ status: "cerrada", total: 1 }), true);
+    assert.equal(dakinisIsClosedSaleOrder({ status: "cocina", total: 1 }), false);
+    assert.equal(dakinisIsClosedSaleOrder({ status: "cancelada", total: 9 }), false);
+  });
+
+  it("sums closed sales inside the window", () => {
+    const now = Date.parse("2026-12-04T12:00:00.000Z");
+    const sum = dakinisSumClosedOrderSales(
+      [
+        { status: "entregada", total: 2.5, createdAt: "2026-12-04T11:08:46.788Z" },
+        { status: "entregada", total: 9.48, createdAt: "2026-12-01T01:14:36.000Z" },
+        { status: "cancelada", total: 99, createdAt: "2026-12-04T10:00:00.000Z" },
+        { status: "cocina", total: 4, createdAt: "2026-12-04T11:00:00.000Z" }
+      ],
+      1,
+      now
+    );
+    assert.equal(sum, 2.5);
+  });
+
+  it("finance summary becomes available from sales30d", () => {
+    assert.equal(dakinisFinanceSummaryFromSignals({}).available, false);
+    const summary = dakinisFinanceSummaryFromSignals({ sales30d: 30.43 });
+    assert.equal(summary.available, true);
+    assert.equal(summary.income, 30.43);
+    assert.equal(summary.marginPct, null);
   });
 });
