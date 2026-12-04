@@ -46,7 +46,10 @@ export function dakinisDashboardKpiValues(businessType, signals) {
       mesas_ocupadas: "Datos no disponibles",
       ventas_hoy: "Datos no disponibles",
       comandas_abiertas: String(open),
-      stock_alertas: String(lowStock)
+      stock_alertas: String(lowStock),
+      // I-7 Panel: same split as Hub Atención / StockSummary
+      stock_alertas_critical: String(signals.lowStockCritical ?? 0),
+      stock_alertas_warning: String(signals.lowStockWarning ?? 0)
     };
   }
 
@@ -102,11 +105,18 @@ export async function dakinisHandleTenantDashboardRoute(req, rawBody, path) {
       dakinisSyncOrderSummaryToHub(business.id),
       dakinisSyncLowStockToHub(business.id)
     ]);
-    const kpis = (template?.dashboardKpis || []).map((k) => ({
-      key: k.key,
-      label: k.label,
-      value: values[k.key] ?? "—"
-    }));
+    const kpis = (template?.dashboardKpis || []).map((k) => {
+      const row = {
+        key: k.key,
+        label: k.label,
+        value: values[k.key] ?? "—"
+      };
+      if (k.key === "stock_alertas") {
+        row.criticalCount = Number(values.stock_alertas_critical) || 0;
+        row.warningCount = Number(values.stock_alertas_warning) || 0;
+      }
+      return row;
+    });
     return dakinisJsonSuccess(
       {
         dashboard: {

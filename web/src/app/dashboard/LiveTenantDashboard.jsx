@@ -163,8 +163,9 @@ function DashboardGroups({ t, growth, finance, kpis, hospitality, openKpi, panel
                     {alertCount > 0 ? (
                       <>
                         <p className="kpi-label">
-                          Hay productos por debajo de su stock mínimo. Las alertas críticas e informativas todavía no están
-                          diferenciadas.
+                          {Number.isFinite(Number(item.criticalCount)) || Number.isFinite(Number(item.warningCount))
+                            ? `${Number(item.criticalCount) || 0} críticos · ${Number(item.warningCount) || 0} bajo mínimo.`
+                            : "Hay productos por debajo de su stock mínimo."}
                         </p>
                         <p className="kpi-label">Siguiente paso: revisar cantidades y establecer reposición.</p>
                       </>

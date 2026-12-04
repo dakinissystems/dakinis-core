@@ -105,11 +105,15 @@ describe("StockSummary definition v1 (low stock products)", () => {
       const kpis = dakinisDashboardKpiValues(type, {
         openOrders: 2,
         lowStock: 3,
+        lowStockCritical: 1,
+        lowStockWarning: 2,
         stockAlerts: 9, // composite supply+low — must NOT drive the KPI
         crmContacts: 0,
         activities7d: 0
       });
       assert.equal(kpis.stock_alertas, "3", type);
+      assert.equal(kpis.stock_alertas_critical, "1", type);
+      assert.equal(kpis.stock_alertas_warning, "2", type);
       assert.equal(kpis.comandas_abiertas, "2", type);
     }
   });
