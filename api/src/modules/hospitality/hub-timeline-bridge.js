@@ -30,14 +30,15 @@ const IDENTITY_KEYS = ["userId", "user_id", "platformUserId", "tenantId", "busin
 export function dakinisHospitalityHubEventRequest(event, payload, actorToken, opts = {}) {
   const token = String(actorToken || "").trim();
   const workerKey = String(opts.workerKey || "").trim();
-  if (!token && !workerKey) return null;
+  const allowServiceOnly = opts.allowServiceOnly === true;
+  if (!token && !workerKey && !allowServiceOnly) return null;
   const clean = { ...(payload && typeof payload === "object" ? payload : {}), product: "core" };
   for (const key of IDENTITY_KEYS) delete clean[key];
   const headers = {
     "Content-Type": "application/json",
   };
   if (token) headers["X-Dakinis-Actor"] = token;
-  else headers["X-Dakinis-Worker"] = workerKey;
+  else if (workerKey) headers["X-Dakinis-Worker"] = workerKey;
   return {
     headers,
     body: {
@@ -87,14 +88,20 @@ async function postHubEvent(event, payload, businessId, opts = {}) {
   const slug = await resolveBusinessSlug(businessId);
   const workerKey = String(process.env.DAKINIS_WORKER_KEY || "").trim();
   const actor = dakinisCurrentActorToken();
-  // Resúmenes agregados: preferir worker (no dependen del IdP del browser).
+  // Resúmenes agregados: sin persona (worker o solo service key + workspaceSlug).
   // Resto: actor si hay; si no, worker como fallback.
-  const useWorker = Boolean(opts.preferWorker && workerKey) || (!actor && Boolean(workerKey));
+  const summaryNoPerson = Boolean(opts.preferWorker);
+  const useWorker = summaryNoPerson
+    ? Boolean(workerKey)
+    : !actor && Boolean(workerKey);
   const request = dakinisHospitalityHubEventRequest(
     event,
     { ...payload, ...(slug ? { workspaceSlug: slug } : {}) },
-    useWorker ? "" : actor,
-    { workerKey: useWorker ? workerKey : "" }
+    summaryNoPerson || useWorker ? "" : actor,
+    {
+      workerKey: useWorker ? workerKey : "",
+      allowServiceOnly: summaryNoPerson && !workerKey && Boolean(slug),
+    }
   );
   if (!request) return { skipped: true, reason: "no_actor" };
   if (!dakinisInternalConfigured()) {

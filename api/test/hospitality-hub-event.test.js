@@ -51,3 +51,16 @@ test("resumen con worker key no envía actor ni identidad", () => {
   assert.equal(request.body.payload.workspaceSlug, "heladeria-copernico");
   assert.equal(request.body.payload.count, 9);
 });
+
+test("resumen con allowServiceOnly no exige worker ni actor", () => {
+  const request = dakinisHospitalityHubEventRequest(
+    "order.summary",
+    { count: 0, workspaceSlug: "heladeria-copernico" },
+    "",
+    { allowServiceOnly: true }
+  );
+  assert.equal(request.headers["X-Dakinis-Actor"], undefined);
+  assert.equal(request.headers["X-Dakinis-Worker"], undefined);
+  assert.equal(request.body.payload.workspaceSlug, "heladeria-copernico");
+  assert.equal(request.body.payload.count, 0);
+});
