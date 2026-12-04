@@ -196,6 +196,10 @@ export async function dakinisDispatch(req, rawBody, url) {
   if (path === "/api/internal/billing/sync" && req.method === "POST") {
     return dakinisHandleInternalBillingSync(req, rawBody);
   }
+  if (path === "/api/internal/hub-ops-summary" && req.method === "GET") {
+    const { dakinisHandleInternalHubOpsSummary } = await import("./api/internal-hub-ops-summary.js");
+    return dakinisHandleInternalHubOpsSummary(req, url);
+  }
 
   if (!path.startsWith("/api/")) {
     return dakinisJsonError(404, "NOT_FOUND", "Solo rutas /api/* en este servidor");
