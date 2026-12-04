@@ -85,7 +85,10 @@ function dakinisNormalizeTenantSlug(raw) {
   const s = String(raw || "").trim();
   if (!s) return "";
   const first = s.split(/[·•|,;]/)[0].trim();
-  return first.replace(/\s+/g, "-").toLowerCase();
+  const slug = first.replace(/\s+/g, "-").toLowerCase();
+  // Auth register defaults tenant_id to "default" — not a Core business.
+  if (slug === "default") return "";
+  return slug;
 }
 
 /** Slugs demo / producción cuando el JWT IdP no trae tenant. */
