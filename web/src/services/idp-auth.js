@@ -96,7 +96,8 @@ const DEMO_SLUG_BY_EMAIL = {
   "admin@clinica-demo.local": "clinica-demo",
   "admin@peluqueria-demo.local": "peluqueria-demo",
   "admin@restaurante-demo.local": "restaurante-demo",
-  "admin@inmobiliaria-demo.local": "inmobiliaria-demo"
+  "admin@inmobiliaria-demo.local": "inmobiliaria-demo",
+  "admin@heladeria-copernico.local": "heladeria-copernico"
 };
 
 export function dakinisResolveExchangeTenantRef(email, idpData, businessField) {

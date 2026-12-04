@@ -43,6 +43,7 @@ import {
 import LegacyPathRoutes from "./LegacyPathRoutes.jsx";
 import ClientPortalPage from "../pages/ClientPortalPage.jsx";
 import AppGuard from "../components/AppGuard.jsx";
+import HubSsoPage from "../pages/HubSsoPage.jsx";
 import BillingAccessBanner from "../components/BillingAccessBanner.jsx";
 import { useBillingSessionRefresh } from "../hooks/useBillingSessionRefresh.js";
 import DakinisCommandPaletteProvider from "../components/experience/DakinisCommandPaletteProvider.jsx";
@@ -130,7 +131,10 @@ function AdminGuard({ children }) {
 function TenantAdminGuard({ children }) {
   const { session } = useDakinisSession();
   if (!session?.token) {
-    return <Navigate to="/login" replace />;
+    const path = typeof window !== "undefined" ? window.location.pathname : "";
+    const next =
+      /^\/app\/[a-z0-9/-]+$/.test(path) ? `/login?next=${encodeURIComponent(path)}` : "/login";
+    return <Navigate to={next} replace />;
   }
   if (!dakinisIsTenantAdminSession(session)) {
     return <Navigate to="/app/dashboard" replace />;
@@ -197,6 +201,7 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/auth/hub-sso" element={<HubSsoPage />} />
       {import.meta.env.DEV ? (
         <>
           <Route path="/__des" element={<DesIndexPage />} />
