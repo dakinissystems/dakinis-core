@@ -17,6 +17,7 @@ import {
   dakinisHandleAuthLoginRequest,
   dakinisHandleAuthExchangeRequest,
   dakinisHandleAuthTenantsRequest,
+  dakinisHandleAuthBootstrapTenantRequest,
   dakinisHandleMeRequest,
   dakinisHandleApiRequest
 } from "./api/router.js";
@@ -180,6 +181,9 @@ export async function dakinisDispatch(req, rawBody, url) {
   }
   if (path === "/api/auth/tenants" && req.method === "POST") {
     return dakinisHandleAuthTenantsRequest(req);
+  }
+  if (path === "/api/auth/bootstrap-tenant" && req.method === "POST") {
+    return dakinisHandleAuthBootstrapTenantRequest(req, rawBody);
   }
 
   if (path === "/api/public/stripe/plans" && req.method === "GET") {
