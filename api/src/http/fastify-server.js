@@ -55,15 +55,21 @@ export async function dakinisCreateFastifyServer() {
 
   app.all("/api/*", async (req, reply) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-    const rateLimitError = dakinisEnforceRateLimit(req.raw, reply.raw, url);
+    // Fastify may expose Authorization on the wrapper; keep it on IncomingMessage for dispatch.
+    const raw = req.raw;
+    for (const key of ["authorization", "x-api-key", "x-business-id", "x-dakinis-actor", "x-business-type"]) {
+      const fromFastify = req.headers[key];
+      if (fromFastify && !raw.headers[key]) raw.headers[key] = fromFastify;
+    }
+    const rateLimitError = dakinisEnforceRateLimit(raw, reply.raw, url);
     if (rateLimitError) {
       return reply.code(rateLimitError.status).send(rateLimitError.body);
     }
 
     const started = Date.now();
     try {
-      const result = await dakinisRunWithRequest(req.raw, () =>
-        dakinisDispatch(req.raw, req.body ? JSON.stringify(req.body) : "", url)
+      const result = await dakinisRunWithRequest(raw, () =>
+        dakinisDispatch(raw, req.body ? JSON.stringify(req.body) : "", url)
       );
       const ms = Date.now() - started;
       dakinisStructuredLog({
@@ -75,9 +81,9 @@ export async function dakinisCreateFastifyServer() {
         status: result.status,
         ms
       });
-      if (req.dakinisAuth?.role) {
-        reply.header("X-Auth-Method", req.dakinisAuth.method || "unknown");
-        reply.header("X-Auth-Role", req.dakinisAuth.role);
+      if (raw.dakinisAuth?.role) {
+        reply.header("X-Auth-Method", raw.dakinisAuth.method || "unknown");
+        reply.header("X-Auth-Role", raw.dakinisAuth.role);
       }
       return reply.code(result.status).send(result.body);
     } catch (error) {

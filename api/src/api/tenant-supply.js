@@ -18,14 +18,23 @@ function dakinisParseJson(rawBody) {
 /** Mutaciones: solo usuario humano con JWT (admin o miembro del negocio). */
 export function dakinisRequireTenantJwt(req) {
   const auth = req.dakinisAuth;
-  if (!auth || auth.method !== "jwt") {
-    return dakinisJsonError(
-      403,
-      "FORBIDDEN",
-      "Gestiona entregas y alertas iniciando sesion en el negocio (JWT). La API key maestra solo permite lectura."
-    );
+  if (auth?.method === "jwt") return null;
+  // AuthenticateRequest also sets req.user for verified Bearer JWTs.
+  if (req.user?.id) {
+    req.dakinisAuth = {
+      method: "jwt",
+      userId: req.user.id,
+      role: req.user.role,
+      email: req.user.email,
+      tenantId: req.user.tenantId
+    };
+    return null;
   }
-  return null;
+  return dakinisJsonError(
+    403,
+    "FORBIDDEN",
+    "Gestiona entregas y alertas iniciando sesion en el negocio (JWT). La API key maestra solo permite lectura."
+  );
 }
 
 /** Mutaciones sensibles (stock, inventario, supply, perfil): JWT + rol admin. */
