@@ -56,11 +56,19 @@ export async function dakinisGatherTenantSignals(businessId, businessType) {
   );
   const stockAlerts = Number(stockAlertsRow?.c) || 0;
 
-  const lowStockRow = await dakinisQueryOne(
-    `SELECT COUNT(*) AS c FROM tenant_stock_items WHERE business_id = ? AND quantity <= min_quantity`,
+  // I-7: critical = qty≤0 · warning = 0<qty≤min · lowStock = sum (same as StockSummary / Hub).
+  const lowStockSplit = await dakinisQueryOne(
+    `SELECT
+       COUNT(*) AS total,
+       SUM(CASE WHEN quantity <= 0 THEN 1 ELSE 0 END) AS critical,
+       SUM(CASE WHEN quantity > 0 THEN 1 ELSE 0 END) AS warning
+     FROM tenant_stock_items
+     WHERE business_id = ? AND quantity <= min_quantity`,
     [businessId]
   );
-  const lowStock = Number(lowStockRow?.c) || 0;
+  const lowStock = Number(lowStockSplit?.total) || 0;
+  const lowStockCritical = Number(lowStockSplit?.critical) || 0;
+  const lowStockWarning = Number(lowStockSplit?.warning) || 0;
 
   // DEV-006C / I-5: OrderService persists entity=restaurant_order; legacy seed used comanda.
   // Copérnico is heladeria — must not require businessType===restaurante only.
@@ -99,6 +107,8 @@ export async function dakinisGatherTenantSignals(businessId, businessType) {
     openOrders,
     stockAlerts: stockAlerts + lowStock,
     lowStock,
+    lowStockCritical,
+    lowStockWarning,
     supplyAlerts: stockAlerts,
     deliveries: Number(deliveriesRow?.c) || 0,
     surplusItems,
