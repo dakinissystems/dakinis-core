@@ -98,7 +98,7 @@ export async function dakinisHandleTenantDashboardRoute(req, rawBody, path) {
     const signals = await dakinisGatherTenantSignals(business.id, business.type);
     const values = dakinisDashboardKpiValues(business.type, signals);
     // Await Hub resync under this request's actor token (void+ALS race left Inventario stale).
-    await Promise.allSettled([
+    const hubSync = await Promise.allSettled([
       dakinisSyncOrderSummaryToHub(business.id),
       dakinisSyncLowStockToHub(business.id)
     ]);
@@ -113,7 +113,16 @@ export async function dakinisHandleTenantDashboardRoute(req, rawBody, path) {
           industry: template?.label || business.type,
           industryKey: template?.key || business.type,
           kpis,
-          signals
+          signals,
+          hubSync: {
+            order: hubSync[0].status,
+            stock: hubSync[1].status,
+            orderHub: hubSync[0].status === "fulfilled" ? hubSync[0].value?.hub || hubSync[0].value : null,
+            stockHub: hubSync[1].status === "fulfilled" ? hubSync[1].value?.hub || hubSync[1].value : null,
+            orderError: hubSync[0].status === "rejected" ? String(hubSync[0].reason?.message || hubSync[0].reason) : null,
+            stockError: hubSync[1].status === "rejected" ? String(hubSync[1].reason?.message || hubSync[1].reason) : null,
+            workspaceSlug: business.slug || null
+          }
         }
       },
       business.type,

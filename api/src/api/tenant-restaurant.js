@@ -250,7 +250,7 @@ export async function dakinisSyncLowStockToHub(businessId) {
   }
   // eventId includes split so a same-day severity change is not swallowed by outbox idempotency.
   // Await Hub bridge so dashboard/inventario sync finishes under the request actor token.
-  await dakinisHospitalityEmitAsync(DAKINIS_HOSPITALITY_EVENTS.StockSummary, {
+  const hub = await dakinisHospitalityEmitAsync(DAKINIS_HOSPITALITY_EVENTS.StockSummary, {
     businessId,
     count: rows.length,
     criticalCount,
@@ -258,7 +258,7 @@ export async function dakinisSyncLowStockToHub(businessId) {
     at: new Date().toISOString(),
     eventId: `StockSummary:${businessId}:${day}:${rows.length}:${criticalCount}:${warningCount}`
   });
-  return rows.length;
+  return { count: rows.length, hub };
 }
 
 /** Exported for InventoryService sale-deduct (OrderPaid). */

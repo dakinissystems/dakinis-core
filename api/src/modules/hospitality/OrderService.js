@@ -61,14 +61,14 @@ export async function dakinisSyncOrderSummaryToHub(businessId) {
   const orders = await dakinisOrdersList(businessId);
   const count = dakinisCountOpenRestaurantOrders(orders);
   const slot = new Date().toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
-  await dakinisHospitalityEmitAsync(DAKINIS_HOSPITALITY_EVENTS.OrderSummary, {
+  const hub = await dakinisHospitalityEmitAsync(DAKINIS_HOSPITALITY_EVENTS.OrderSummary, {
     businessId,
     count,
     at: new Date().toISOString(),
     // Include count so a same-minute change is not collapsed by outbox idempotency.
     eventId: `OrderSummary:${businessId}:${slot}:${count}`
   });
-  return count;
+  return { count, hub };
 }
 
 /**

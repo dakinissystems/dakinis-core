@@ -43,9 +43,20 @@ export async function dakinisInternalRequest(path, init = {}) {
     headers.Authorization = `Bearer ${key}`;
     headers["X-Internal-Api-Key"] = key;
   }
-  const res = await fetch(url, { ...init, headers });
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, data };
+  const timeoutMs = Number(process.env.DAKINIS_INTERNAL_TIMEOUT_MS) || 8000;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, headers, signal: ac.signal });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const aborted = err?.name === "AbortError" || /aborted/i.test(message);
+    return { ok: false, status: aborted ? 504 : 502, data: { error: aborted ? "internal_timeout" : "internal_fetch_failed", message } };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function dakinisInternalConfigured() {

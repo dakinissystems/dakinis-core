@@ -245,10 +245,10 @@ async function onStockReduced(p) {
 /** DEV-006C / I-7: live count + critical/warning split for Hub Inventario / Atención. */
 async function onStockSummary(p) {
   const count = Number(p.count);
-  if (!Number.isFinite(count) || count < 0) return;
+  if (!Number.isFinite(count) || count < 0) return { skipped: true, reason: "invalid_count" };
   const criticalCount = Number(p.criticalCount);
   const warningCount = Number(p.warningCount);
-  await postHubEvent(
+  return postHubEvent(
     "stock.summary",
     {
       count,
@@ -265,8 +265,8 @@ async function onStockSummary(p) {
 /** DEV-006C: single live count for Hub Operaciones widget. */
 async function onOrderSummary(p) {
   const count = Number(p.count);
-  if (!Number.isFinite(count) || count < 0) return;
-  await postHubEvent(
+  if (!Number.isFinite(count) || count < 0) return { skipped: true, reason: "invalid_count" };
+  return postHubEvent(
     "order.summary",
     {
       count,

@@ -87,7 +87,7 @@ export function dakinisHospitalityEmit(eventName, payload = {}) {
 export async function dakinisHospitalityEmitAsync(eventName, payload = {}) {
   const { key, envelope } = dakinisHospitalityBuildEnvelope(eventName, payload);
   const set = listeners.get(key);
-  if (!set || !set.size) return;
+  if (!set || !set.size) return { listeners: 0, results: [] };
   const pending = [];
   for (const handler of set) {
     try {
@@ -97,7 +97,15 @@ export async function dakinisHospitalityEmitAsync(eventName, payload = {}) {
       console.warn(`[hospitality:event] ${key} listener error`, err?.message || err);
     }
   }
-  if (pending.length) await Promise.allSettled(pending);
+  const settled = pending.length ? await Promise.allSettled(pending) : [];
+  return {
+    listeners: set.size,
+    results: settled.map((item) =>
+      item.status === "fulfilled"
+        ? item.value
+        : { ok: false, error: item.reason instanceof Error ? item.reason.message : String(item.reason) }
+    ),
+  };
 }
 
 /** Listeners stub Fase 1 (prep KDS / stock / CRM / connectors). */
@@ -117,7 +125,7 @@ export function dakinisEnsureHospitalityEventDefaults() {
   if (defaultsRegistered) return;
   defaultsRegistered = true;
   dakinisRegisterHospitalityDefaultListeners();
-  // Lazy import avoids circular dependency (bridge → events).
+  // Lazy import avoids circular dependency (bridge → events). http.js also registers the bridge eagerly.
   import("../hub-timeline-bridge.js")
     .then((m) => m.dakinisRegisterHospitalityHubTimelineBridge())
     .catch((err) => {
@@ -134,4 +142,18 @@ export function dakinisEnsureHospitalityEventDefaults() {
         err instanceof Error ? err.message : err
       );
     });
+}
+
+/** Await bridge registration before serving hospitality HTTP (cold-start race). */
+export async function dakinisEnsureHospitalityHubBridgeReady() {
+  dakinisEnsureHospitalityEventDefaults();
+  try {
+    const m = await import("../hub-timeline-bridge.js");
+    m.dakinisRegisterHospitalityHubTimelineBridge();
+  } catch (err) {
+    console.warn(
+      "[hospitality] hub timeline bridge ready failed:",
+      err instanceof Error ? err.message : err
+    );
+  }
 }

@@ -3,7 +3,10 @@ import { DAKINIS_FERMINA_HOUSE_SLUG } from "@dakinis/shared/catalog/restaurant-k
 import { dakinisQueryOne } from "../../db/query.js";
 import { dakinisJsonError, dakinisJsonSuccess } from "../../api/responses.js";
 import { dakinisRequireTenantJwt, dakinisRequireTenantJwtAdmin } from "../../api/tenant-supply.js";
-import { dakinisEnsureHospitalityEventDefaults } from "./events.js";
+import {
+  dakinisEnsureHospitalityEventDefaults,
+  dakinisEnsureHospitalityHubBridgeReady,
+} from "./events.js";
 import { dakinisMenuListItems, dakinisMenuPatch } from "./MenuService.js";
 import { DAKINIS_MENU_CSV_TEMPLATE, dakinisParseMenuCsv } from "./menu-csv.js";
 import { dakinisFloorGet, dakinisFloorPatch, dakinisFloorUpsertSession } from "./FloorService.js";
@@ -17,6 +20,7 @@ import {
 } from "./OrderService.js";
 
 dakinisEnsureHospitalityEventDefaults();
+void dakinisEnsureHospitalityHubBridgeReady();
 
 export function dakinisHospitalityOnly(business) {
   if (!dakinisIsHospitalityBusiness(business?.type)) {
