@@ -521,6 +521,44 @@ export function dakinisReorderFromMovements(items, movements, opts = {}) {
   return hints;
 }
 
+/** Motivo de un ajuste manual. `merma` solo vale en una salida. */
+export function dakinisStockMoveReason(direction, kind) {
+  const dir = String(direction || "in").toLowerCase() === "out" ? "out" : "in";
+  const raw = String(kind || "").trim().toLowerCase();
+  if (!raw) return dir === "out" ? "salida-manual" : "entrada-manual";
+  if (raw === "merma" && dir === "out") return "merma";
+  return null;
+}
+
+/**
+ * Suma de mermas en la ventana. Una salida manual no cuenta.
+ * @param {Array<{ id: string }>} items
+ * @param {Array<{ stockItemId: string, delta: number, reason?: string, createdAt?: string }>} movements
+ */
+export function dakinisWasteFromMovements(items, movements, opts = {}) {
+  const now = Number.isFinite(opts.now) ? opts.now : Date.now();
+  const windowDays = Number(opts.windowDays) > 0 ? Number(opts.windowDays) : DAKINIS_REORDER_WINDOW_DAYS;
+  const since = now - windowDays * 24 * 60 * 60 * 1000;
+  const wastedById = new Map();
+  for (const row of movements || []) {
+    if (String(row?.reason || "") !== "merma") continue;
+    const delta = Number(row.delta);
+    if (!Number.isFinite(delta) || delta >= 0) continue;
+    const at = dakinisParseTimestamp(row.createdAt);
+    if (!Number.isFinite(at) || at < since) continue;
+    const id = String(row.stockItemId || "");
+    if (!id) continue;
+    wastedById.set(id, (wastedById.get(id) || 0) + Math.abs(delta));
+  }
+  const hints = Object.create(null);
+  for (const item of items || []) {
+    const wasted = wastedById.get(String(item?.id || ""));
+    if (!wasted) continue;
+    hints[item.id] = { windowDays, wasted: dakinisRoundQty(wasted) };
+  }
+  return hints;
+}
+
 /**
  * Spike inventario inteligente (2026-12-04): enlace menú → receta.
  * Convención: `meta.recipeSlug` en tenant_menu_items (sin migración).

@@ -29,6 +29,7 @@ export function RestaurantStockManualForm({
   const [unit, setUnit] = useState("kg");
   const [qty, setQty] = useState("1");
   const [direction, setDirection] = useState("in");
+  const [waste, setWaste] = useState(false);
   const isNew = itemId === "__new__";
   const item = (kitchen?.items || []).find((row) => row.id === itemId) || null;
   const amount = Number(qty);
@@ -48,10 +49,12 @@ export function RestaurantStockManualForm({
       name,
       unit: isNew ? unit : item?.unit,
       quantity: amount,
-      direction: isNew ? "in" : direction
+      direction: isNew ? "in" : direction,
+      waste: !isNew && direction === "out" && waste
     });
     if (ok) {
       setQty("1");
+      setWaste(false);
       if (isNew) setName("");
     }
   }
@@ -128,6 +131,16 @@ export function RestaurantStockManualForm({
                 </button>
               </div>
             ) : null}
+            {method === "manual" && !isNew && direction === "out" ? (
+              <label className="kpi-label">
+                <input
+                  type="checkbox"
+                  checked={waste}
+                  onChange={(event) => setWaste(event.target.checked)}
+                />{" "}
+                {t("kitchen.wasteMark")}
+              </label>
+            ) : null}
             <label className="mockup-field">
               <span>
                 {t("kitchen.manualQty")}
@@ -174,9 +187,11 @@ export function RestaurantStockManualForm({
                 dakinisConfirmStockScan?.({ quantity: qty, direction });
               }}
             >
-              {(method === "manual" ? direction : scanDirection) === "out" && !(method === "manual" && isNew)
-                ? t("kitchen.manualConfirmOut")
-                : t("kitchen.manualConfirmIn")}
+              {method === "manual" && direction === "out" && waste && !isNew
+                ? t("kitchen.manualConfirmWaste")
+                : (method === "manual" ? direction : scanDirection) === "out" && !(method === "manual" && isNew)
+                  ? t("kitchen.manualConfirmOut")
+                  : t("kitchen.manualConfirmIn")}
             </button>
           </>
         ) : (
@@ -435,6 +450,13 @@ export function RestaurantStockInventoryGrid({
                         })}
                       </span>
                     ) : null}
+                    {item.waste ? (
+                      <span className="kpi-label" style={{ display: "block" }}>
+                        {t("kitchen.wasteHint", {
+                          wasted: dakinisFormatQty(item.waste.wasted, item.unit)
+                        })}
+                      </span>
+                    ) : null}
                   </td>
                   <td data-label={t("kitchen.minimum")}>{dakinisFormatQty(item.minQuantity, item.unit)}</td>
                   <td data-label={t("kitchen.unitCost")}>
@@ -460,7 +482,7 @@ export function RestaurantStockInventoryGrid({
               <li key={row.id}>
                 {row.createdAt ? new Date(row.createdAt).toLocaleString("es-ES") : "Sin fecha"} · {row.name} ·{" "}
                 {Number(row.delta) > 0 ? "+" : ""}
-                {row.delta} {row.unit || ""} · {row.reason || "Sin motivo"}
+                {row.delta} {row.unit || ""} · {dakinisMovementReasonLabel(t, row.reason)}
                 {row.actorEmail ? ` · ${row.actorEmail}` : ""}
               </li>
             ))}
@@ -540,6 +562,18 @@ export function RestaurantStockInventoryGrid({
       </article>
     </div>
   );
+}
+
+function dakinisMovementReasonLabel(t, reason) {
+  const key = {
+    venta: "kitchen.reasonSale",
+    merma: "kitchen.reasonWaste",
+    "salida-manual": "kitchen.reasonOut",
+    "entrada-manual": "kitchen.reasonIn",
+    "salida-escaneo": "kitchen.reasonScanOut",
+    "entrada-escaneo": "kitchen.reasonScanIn"
+  }[reason];
+  return key ? t(key) : reason || t("kitchen.reasonNone");
 }
 
 function dakinisStockBySlug(kitchen) {

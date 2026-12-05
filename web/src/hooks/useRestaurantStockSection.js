@@ -155,7 +155,7 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
     return true;
   }
 
-  async function dakinisApplyManualMove({ itemId, name, unit, quantity, direction }) {
+  async function dakinisApplyManualMove({ itemId, name, unit, quantity, direction, waste }) {
     const qty = Number(quantity);
     const dir = direction === "out" ? "out" : "in";
     if (!Number.isFinite(qty) || qty <= 0) {
@@ -185,7 +185,12 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
         await dakinisTenantJsonFetch("/api/tenant/restaurant/stock/move", apiSession, {
           ...fetchOpts,
           method: "POST",
-          body: { itemId, quantity: qty, direction: dir }
+          body: {
+            itemId,
+            quantity: qty,
+            direction: dir,
+            ...(dir === "out" && waste ? { kind: "merma" } : {})
+          }
         });
       } else {
         const productName = String(name || "").trim();

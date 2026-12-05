@@ -4,6 +4,8 @@ import {
   dakinisDishFoodCostFields,
   dakinisPutStockUnitCost,
   dakinisReorderFromMovements,
+  dakinisStockMoveReason,
+  dakinisWasteFromMovements,
   dakinisRestaurantPlanCost,
   dakinisStockUnitCostsFromConfig
 } from "./restaurant-kitchen.js";
@@ -64,6 +66,24 @@ test("reorder covers the larger of minimum and 7-day sales", () => {
   assert.equal(hints.stk_harina.suggested, 300);
   assert.equal(hints.stk_sal, undefined);
   assert.equal(hints.stk_agua, undefined);
+});
+
+test("waste is an outgoing reason and sums only merma in the window", () => {
+  assert.equal(dakinisStockMoveReason("out", "merma"), "merma");
+  assert.equal(dakinisStockMoveReason("out", ""), "salida-manual");
+  assert.equal(dakinisStockMoveReason("in", "merma"), null);
+  const now = Date.parse("2026-12-05T16:00:00Z");
+  const hints = dakinisWasteFromMovements(
+    [{ id: "stk_harina" }, { id: "stk_sal" }],
+    [
+      { stockItemId: "stk_harina", delta: -40, reason: "merma", createdAt: "2026-12-04T10:00:00Z" },
+      { stockItemId: "stk_harina", delta: -10, reason: "salida-manual", createdAt: "2026-12-04T11:00:00Z" },
+      { stockItemId: "stk_sal", delta: -5, reason: "merma", createdAt: "2026-11-01T10:00:00Z" }
+    ],
+    { now }
+  );
+  assert.equal(hints.stk_harina.wasted, 40);
+  assert.equal(hints.stk_sal, undefined);
 });
 
 test("zero is a stored cost; negative, blank and unsafe keys are dropped", () => {
