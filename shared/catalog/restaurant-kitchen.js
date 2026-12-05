@@ -748,17 +748,25 @@ export function dakinisPurchaseUnitChoices(stockUnit) {
   return choices;
 }
 
+function dakinisRawUnitCost(value) {
+  if (value == null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) return null;
+  return n;
+}
+
 /**
  * Medio nuevo al recibir Q a coste C.
+ * El cociente usa el coste de la línea sin redondear. Los cuatro decimales se aplican al medio que se guarda.
  * Con stock cero, negativo o sin medio previo, el coste de la recepción sustituye al medio.
  */
 export function dakinisWeightedAverageCost({ onHand, average, receivedQty, unitCost }) {
   const received = Number(receivedQty);
-  const cost = dakinisStockUnitCostNumber(unitCost);
+  const cost = dakinisRawUnitCost(unitCost);
   if (!(received > 0) || cost == null || !(cost > 0)) return null;
   const stock = Number(onHand);
-  const current = average == null || average === "" ? null : dakinisStockUnitCostNumber(average);
-  if (!(stock > 0) || current == null) return cost;
+  const current = average == null || average === "" ? null : dakinisRawUnitCost(average);
+  if (!(stock > 0) || current == null) return dakinisStockUnitCostNumber(cost);
   return dakinisStockUnitCostNumber((stock * current + received * cost) / (stock + received));
 }
 
@@ -787,15 +795,15 @@ export function dakinisPlanStockReceipt(line, item) {
   if (!(stockQty > 0)) return { ok: false, error: "quantity" };
   const lineCost = dakinisStockUnitCostNumber(line?.lineCostEur);
   if (lineCost == null || !(lineCost > 0)) return { ok: false, error: "cost" };
-  const unitCost = dakinisStockUnitCostNumber(lineCost / stockQty);
-  if (unitCost == null || !(unitCost > 0)) return { ok: false, error: "cost" };
+  const rawUnitCost = lineCost / stockQty;
   const average = dakinisWeightedAverageCost({
     onHand: item?.quantity,
     average: item?.unitCost,
     receivedQty: stockQty,
-    unitCost
+    unitCost: rawUnitCost
   });
-  if (average == null) return { ok: false, error: "cost" };
+  const unitCost = dakinisStockUnitCostNumber(rawUnitCost);
+  if (average == null || unitCost == null || !(unitCost > 0)) return { ok: false, error: "cost" };
   return {
     ok: true,
     stockQty,
