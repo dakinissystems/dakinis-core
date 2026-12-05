@@ -94,8 +94,34 @@ export function dakinisEnsureRestaurantKitchenSeed(db, businessId) {
   dakinisEnsureRestaurantProfile(db, businessId);
 
   const biz = db.prepare(`SELECT slug FROM business WHERE id = ?`).get(businessId);
-  // Real customers: profile only — qty=0 catalog seed creates I-7 criticals on day 0.
-  if (!dakinisShouldAutoSeedKitchenStock(biz?.slug)) return;
+  const insertRecipe = db.prepare(
+    `INSERT INTO tenant_recipes (id, business_id, slug, name, output_label, output_quantity, output_unit, lines_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const seedRecipesIfEmpty = () => {
+    const recipeCount = db
+      .prepare(`SELECT COUNT(*) AS c FROM tenant_recipes WHERE business_id = ?`)
+      .get(businessId).c;
+    if (Number(recipeCount) > 0) return;
+    for (const recipe of DAKINIS_RESTAURANT_DEFAULT_RECIPES) {
+      insertRecipe.run(
+        dakinisNewId("rcp"),
+        businessId,
+        recipe.slug,
+        recipe.name,
+        recipe.outputLabel,
+        recipe.outputQuantity,
+        recipe.outputUnit,
+        JSON.stringify(recipe.lines)
+      );
+    }
+  };
+
+  // Real customers: no qty=0 stock (I-7), but recipes-only for cocina/sale-deduct.
+  if (!dakinisShouldAutoSeedKitchenStock(biz?.slug)) {
+    seedRecipesIfEmpty();
+    return;
+  }
 
   const count = db.prepare(`SELECT COUNT(*) AS c FROM tenant_stock_items WHERE business_id = ?`).get(businessId).c;
   if (count > 0) return;
@@ -109,22 +135,7 @@ export function dakinisEnsureRestaurantKitchenSeed(db, businessId) {
     insertItem.run(id, businessId, item.slug, item.name, item.unit, item.minQuantity);
   }
 
-  const insertRecipe = db.prepare(
-    `INSERT INTO tenant_recipes (id, business_id, slug, name, output_label, output_quantity, output_unit, lines_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  );
-  for (const recipe of DAKINIS_RESTAURANT_DEFAULT_RECIPES) {
-    insertRecipe.run(
-      dakinisNewId("rcp"),
-      businessId,
-      recipe.slug,
-      recipe.name,
-      recipe.outputLabel,
-      recipe.outputQuantity,
-      recipe.outputUnit,
-      JSON.stringify(recipe.lines)
-    );
-  }
+  seedRecipesIfEmpty();
 }
 
 /** Backfill: restaurantes sin perfil (p. ej. stock creado antes del módulo QR). */
