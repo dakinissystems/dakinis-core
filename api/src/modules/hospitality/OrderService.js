@@ -239,13 +239,29 @@ async function dakinisApplyOrderEdit(businessId, orderId, current, edit) {
     return { error: { status: 400, code: "VALIDATION_ERROR", message: "Ese plato no tiene precio." } };
   }
 
-  const lines = (Array.isArray(current.lines) ? current.lines : []).map((line) => ({ ...line }));
+  const qtyUpdates = [];
   for (const change of Array.isArray(edit.lineQty) ? edit.lineQty : []) {
-    lines[change.index] = { ...lines[change.index], qty: Number(change.qty) };
+    const index = Number(change?.index);
+    const qty = Number(change?.qty);
+    if (!Number.isInteger(index)) continue;
+    qtyUpdates.push({ index, qty });
   }
+  const noteUpdates = [];
   for (const note of Array.isArray(edit.lineNotes) ? edit.lineNotes : []) {
-    lines[note.index] = { ...lines[note.index], notes: String(note.notes).trim() };
+    const index = Number(note?.index);
+    if (!Number.isInteger(index) || typeof note?.notes !== "string") continue;
+    noteUpdates.push({ index, notes: note.notes.trim() });
   }
+  let lines = (Array.isArray(current.lines) ? current.lines : []).map((line, index) => {
+    const qty = qtyUpdates.find((row) => row.index === index);
+    const note = noteUpdates.find((row) => row.index === index);
+    if (!qty && !note) return { ...line };
+    return {
+      ...line,
+      ...(qty ? { qty: qty.qty } : {}),
+      ...(note ? { notes: note.notes } : {})
+    };
+  });
   for (const line of priced) {
     const next = {
       menuId: line.menuId,
@@ -260,9 +276,11 @@ async function dakinisApplyOrderEdit(businessId, orderId, current, edit) {
       (existing) => existing.menuId === next.menuId && existing.prepError !== true && !existing.notes && !next.notes
     );
     if (same >= 0) {
-      lines[same] = { ...lines[same], qty: Number(lines[same].qty) + Number(next.qty) };
+      lines = lines.map((existing, index) =>
+        index === same ? { ...existing, qty: Number(existing.qty) + Number(next.qty) } : existing
+      );
     } else {
-      lines.push(next);
+      lines = [...lines, next];
     }
   }
   const subtotal = Math.round(dakinisChargeableSubtotal(lines) * 100) / 100;
