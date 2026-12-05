@@ -31,6 +31,7 @@ import {
   DAKINIS_RESTAURANT_DEFAULT_ITEMS,
   DAKINIS_RESTAURANT_DEFAULT_RECIPES,
   dakinisPutStockUnitCost,
+  dakinisReorderFromMovements,
   dakinisRestaurantMaxBatchesPerRecipe,
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantPlanOutputs,
@@ -419,6 +420,36 @@ async function dakinisEnsureRestaurantKitchenSeedAsync(businessId) {
   }
 }
 
+async function dakinisAttachReorderHints(businessId, items) {
+  if (!items.length) return;
+  let rows = [];
+  try {
+    rows = await dakinisQueryAll(
+      `SELECT stock_item_id, delta, reason, created_at
+         FROM tenant_stock_movements
+        WHERE business_id = ? AND reason = 'venta' AND delta < 0
+        ORDER BY created_at DESC
+        LIMIT 1000`,
+      [businessId]
+    );
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+    return;
+  }
+  const hints = dakinisReorderFromMovements(
+    items,
+    rows.map((row) => ({
+      stockItemId: row.stock_item_id,
+      delta: row.delta,
+      reason: row.reason,
+      createdAt: row.created_at
+    }))
+  );
+  for (const item of items) {
+    if (hints[item.id]) item.reorder = hints[item.id];
+  }
+}
+
 export async function dakinisHandleRestaurantKitchenGet(req) {
   const gate = dakinisRestaurantOnly(req.dakinisBusiness);
   if (gate) return gate;
@@ -437,6 +468,7 @@ export async function dakinisHandleRestaurantKitchenGet(req) {
       [businessId]
     )
   ).map((r) => dakinisRowStockItem(r, barcodes[r.slug], unitCosts[r.slug]));
+  await dakinisAttachReorderHints(businessId, items);
 
   // Best-effort: al abrir inventario, alinea Hub Mi día con mínimos reales (idempotente / día).
   void dakinisSyncLowStockToHub(businessId).catch((err) => {

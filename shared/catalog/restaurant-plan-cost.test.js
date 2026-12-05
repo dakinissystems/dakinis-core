@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   dakinisDishFoodCostFields,
   dakinisPutStockUnitCost,
+  dakinisReorderFromMovements,
   dakinisRestaurantPlanCost,
   dakinisStockUnitCostsFromConfig
 } from "./restaurant-kitchen.js";
@@ -40,6 +41,29 @@ test("one menu unit costs one recipe batch", () => {
   const partial = dakinisDishFoodCostFields(recipe, { "pan-choripan": 0.4 }, { chorizo: "Chorizo" });
   assert.deepEqual(partial.foodCostMissing, ["Chorizo"]);
   assert.deepEqual(dakinisDishFoodCostFields(null, {}, {}), { recipeUnknown: true });
+});
+
+test("reorder covers the larger of minimum and 7-day sales", () => {
+  const now = Date.parse("2026-12-05T16:00:00Z");
+  const items = [
+    { id: "stk_harina", quantity: 200, minQuantity: 500 },
+    { id: "stk_sal", quantity: 40, minQuantity: 10 },
+    { id: "stk_agua", quantity: 0, minQuantity: 100 }
+  ];
+  const hints = dakinisReorderFromMovements(
+    items,
+    [
+      { stockItemId: "stk_harina", delta: -300, reason: "venta", createdAt: "2026-12-04T10:00:00Z" },
+      { stockItemId: "stk_harina", delta: -100, reason: "venta", createdAt: "2026-11-01 10:00:00" },
+      { stockItemId: "stk_sal", delta: -5, reason: "venta", createdAt: "2026-12-03T10:00:00Z" },
+      { stockItemId: "stk_agua", delta: -20, reason: "salida-manual", createdAt: "2026-12-04T10:00:00Z" }
+    ],
+    { now }
+  );
+  assert.equal(hints.stk_harina.sold, 300);
+  assert.equal(hints.stk_harina.suggested, 300);
+  assert.equal(hints.stk_sal, undefined);
+  assert.equal(hints.stk_agua, undefined);
 });
 
 test("zero is a stored cost; negative, blank and unsafe keys are dropped", () => {
