@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { dakinisSqlInsertIgnore } from "../../db/dialect.js";
 import { dakinisQueryAll, dakinisQueryOne, dakinisRun } from "../../db/query.js";
 import { dakinisSlugFromName } from "@dakinis/shared/catalog/stock-barcodes.js";
+import { dakinisMenuMetaRecipeSlug } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { DAKINIS_HOSPITALITY_EVENTS, dakinisHospitalityEmit } from "./events.js";
 import { dakinisIsMissingRelation } from "./sql-errors.js";
 
@@ -30,6 +31,27 @@ function dakinisEurToCents(priceEur) {
 
 function dakinisCentsToEur(cents) {
   return Math.round(Number(cents) || 0) / 100;
+}
+
+/** Sale-deduct link: dish → recipe via meta_json.recipeSlug. */
+function dakinisMenuMetaJsonFromInput(raw = {}, existingMetaJson = "{}") {
+  let meta = {};
+  try {
+    const parsed = JSON.parse(existingMetaJson || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) meta = { ...parsed };
+  } catch {
+    meta = {};
+  }
+  if (raw?.recipeSlug !== undefined) {
+    const slug = String(raw.recipeSlug || "").trim();
+    if (slug) meta.recipeSlug = slug;
+    else delete meta.recipeSlug;
+  } else if (raw?.meta && typeof raw.meta === "object" && raw.meta.recipeSlug !== undefined) {
+    const slug = String(raw.meta.recipeSlug || "").trim();
+    if (slug) meta.recipeSlug = slug;
+    else delete meta.recipeSlug;
+  }
+  return JSON.stringify(meta);
 }
 
 /**
@@ -154,7 +176,7 @@ export async function dakinisMenuListItems(businessId) {
   let rows;
   try {
     rows = await dakinisQueryAll(
-    `SELECT i.id, i.name, i.name_es, i.description, i.active, c.name AS category,
+    `SELECT i.id, i.name, i.name_es, i.description, i.active, i.meta_json, c.name AS category,
             p.price_cents
      FROM tenant_menu_items i
      LEFT JOIN tenant_menu_categories c ON c.id = i.category_id
@@ -180,6 +202,14 @@ export async function dakinisMenuListItems(businessId) {
         priceEur: dakinisCentsToEur(r.price_cents)
       };
       if (r.description) item.description = r.description;
+      let meta = {};
+      try {
+        meta = JSON.parse(r.meta_json || "{}");
+      } catch {
+        meta = {};
+      }
+      const recipeSlug = dakinisMenuMetaRecipeSlug(meta);
+      if (recipeSlug) item.recipeSlug = recipeSlug;
       return item;
     });
   }
@@ -217,12 +247,19 @@ async function dakinisMenuPatchConfig(businessId, body) {
   for (const patch of priceUpdates) {
     const id = typeof patch?.id === "string" ? patch.id.trim() : "";
     if (!id || !byId.has(id)) continue;
-    if (patch.priceEur === undefined && patch.price === undefined) continue;
-    const price = dakinisNormalizeMenuPrice(patch.priceEur ?? patch.price);
-    if (price === null) {
-      return { error: { status: 400, code: "VALIDATION_ERROR", message: `Precio invalido para ${id}` } };
+    const row = byId.get(id);
+    if (patch.priceEur !== undefined || patch.price !== undefined) {
+      const price = dakinisNormalizeMenuPrice(patch.priceEur ?? patch.price);
+      if (price === null) {
+        return { error: { status: 400, code: "VALIDATION_ERROR", message: `Precio invalido para ${id}` } };
+      }
+      row.priceEur = price;
     }
-    byId.get(id).priceEur = price;
+    if (patch.recipeSlug !== undefined || patch.meta?.recipeSlug !== undefined) {
+      const slug = String(patch.recipeSlug ?? patch.meta?.recipeSlug ?? "").trim();
+      if (slug) row.recipeSlug = slug;
+      else delete row.recipeSlug;
+    }
   }
 
   const createList = Array.isArray(body.create) ? body.create : body.create ? [body.create] : [];
@@ -245,6 +282,8 @@ async function dakinisMenuPatchConfig(businessId, body) {
     existingIds.add(id);
     const item = { id, name: String(raw?.name || nameEs).trim(), nameEs, category, priceEur: price };
     if (description) item.description = description;
+    const recipeSlug = String(raw?.recipeSlug ?? raw?.meta?.recipeSlug ?? "").trim();
+    if (recipeSlug) item.recipeSlug = recipeSlug;
     byId.set(id, item);
   }
 
@@ -271,26 +310,42 @@ export async function dakinisMenuPatch(businessId, body) {
   for (const patch of priceUpdates) {
     const id = typeof patch?.id === "string" ? patch.id.trim() : "";
     if (!id || !byId.has(id)) continue;
-    if (patch.priceEur === undefined && patch.price === undefined) continue;
-    const price = dakinisNormalizeMenuPrice(patch.priceEur ?? patch.price);
-    if (price === null) {
-      return { error: { status: 400, code: "VALIDATION_ERROR", message: `Precio invalido para ${id}` } };
-    }
-    const cents = dakinisEurToCents(price);
-    const existingPrice = await dakinisQueryOne(
-      `SELECT id FROM tenant_menu_prices WHERE business_id = ? AND item_id = ? AND channel = 'salon'`,
-      [businessId, id]
-    );
-    if (existingPrice) {
-      await dakinisRun(`UPDATE tenant_menu_prices SET price_cents = ? WHERE id = ?`, [cents, existingPrice.id]);
-    } else {
-      await dakinisRun(
-        `INSERT INTO tenant_menu_prices (id, business_id, item_id, channel, price_cents, currency)
-         VALUES (?, ?, ?, 'salon', ?, 'EUR')`,
-        [dakinisNewId("mprice"), businessId, id, cents]
+    if (patch.priceEur !== undefined || patch.price !== undefined) {
+      const price = dakinisNormalizeMenuPrice(patch.priceEur ?? patch.price);
+      if (price === null) {
+        return { error: { status: 400, code: "VALIDATION_ERROR", message: `Precio invalido para ${id}` } };
+      }
+      const cents = dakinisEurToCents(price);
+      const existingPrice = await dakinisQueryOne(
+        `SELECT id FROM tenant_menu_prices WHERE business_id = ? AND item_id = ? AND channel = 'salon'`,
+        [businessId, id]
       );
+      if (existingPrice) {
+        await dakinisRun(`UPDATE tenant_menu_prices SET price_cents = ? WHERE id = ?`, [cents, existingPrice.id]);
+      } else {
+        await dakinisRun(
+          `INSERT INTO tenant_menu_prices (id, business_id, item_id, channel, price_cents, currency)
+           VALUES (?, ?, ?, 'salon', ?, 'EUR')`,
+          [dakinisNewId("mprice"), businessId, id, cents]
+        );
+      }
+      byId.get(id).priceEur = price;
     }
-    byId.get(id).priceEur = price;
+    if (patch.recipeSlug !== undefined || patch.meta?.recipeSlug !== undefined) {
+      const existing = await dakinisQueryOne(
+        `SELECT meta_json FROM tenant_menu_items WHERE business_id = ? AND id = ?`,
+        [businessId, id]
+      );
+      const metaJson = dakinisMenuMetaJsonFromInput(patch, existing?.meta_json || "{}");
+      await dakinisRun(`UPDATE tenant_menu_items SET meta_json = ? WHERE business_id = ? AND id = ?`, [
+        metaJson,
+        businessId,
+        id
+      ]);
+      const slug = String(patch.recipeSlug ?? patch.meta?.recipeSlug ?? "").trim();
+      if (slug) byId.get(id).recipeSlug = slug;
+      else delete byId.get(id).recipeSlug;
+    }
   }
 
   const createList = Array.isArray(body.create) ? body.create : body.create ? [body.create] : [];
@@ -329,11 +384,12 @@ export async function dakinisMenuPatch(businessId, body) {
       cat = { id: catId };
     }
 
+    const metaJson = dakinisMenuMetaJsonFromInput(raw);
     await dakinisRun(
       `INSERT INTO tenant_menu_items
         (id, business_id, category_id, name, name_es, description, active, station, meta_json)
-       VALUES (?, ?, ?, ?, ?, ?, 1, NULL, '{}')`,
-      [id, businessId, cat.id, String(raw?.name || nameEs).trim(), nameEs, description]
+       VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?)`,
+      [id, businessId, cat.id, String(raw?.name || nameEs).trim(), nameEs, description, metaJson]
     );
     await dakinisRun(
       `INSERT INTO tenant_menu_prices (id, business_id, item_id, channel, price_cents, currency)
@@ -343,6 +399,8 @@ export async function dakinisMenuPatch(businessId, body) {
 
     const item = { id, name: String(raw?.name || nameEs).trim(), nameEs, category, priceEur: price };
     if (description) item.description = description;
+    const recipeSlug = String(raw?.recipeSlug ?? raw?.meta?.recipeSlug ?? "").trim();
+    if (recipeSlug) item.recipeSlug = recipeSlug;
     byId.set(id, item);
   }
 
