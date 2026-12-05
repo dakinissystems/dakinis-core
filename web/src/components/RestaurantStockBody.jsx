@@ -588,8 +588,13 @@ export function RestaurantStockInventoryGrid({
             {kitchen.movements.map((row) => (
               <li key={row.id}>
                 {row.createdAt ? new Date(row.createdAt).toLocaleString("es-ES") : "Sin fecha"} · {row.name} ·{" "}
-                {Number(row.delta) > 0 ? "+" : ""}
-                {row.delta} {row.unit || ""} · {dakinisMovementReasonLabel(t, row.reason)}
+                {row.costChange
+                  ? t("kitchen.costChangeNote", {
+                      from: row.costChange.previous == null ? "—" : String(row.costChange.previous),
+                      to: row.costChange.next == null ? "—" : String(row.costChange.next)
+                    })
+                  : `${Number(row.delta) > 0 ? "+" : ""}${row.delta} ${row.unit || ""}`}{" "}
+                · {dakinisMovementReasonLabel(t, row.reason)}
                 {row.receipt
                   ? ` · ${t("kitchen.receiptNote", {
                       cost: Number(row.receipt.unitCost).toFixed(4),
@@ -750,7 +755,9 @@ function dakinisMovementReasonLabel(t, reason) {
     "salida-escaneo": "kitchen.reasonScanOut",
     "entrada-escaneo": "kitchen.reasonScanIn",
     "venta-anulada": "kitchen.reasonVoid",
-    compra: "kitchen.reasonPurchase"
+    compra: "kitchen.reasonPurchase",
+    "coste-inicial": "kitchen.reasonOpeningCost",
+    "coste-manual": "kitchen.reasonManualCost"
   }[reason];
   return key ? t(key) : reason || t("kitchen.reasonNone");
 }

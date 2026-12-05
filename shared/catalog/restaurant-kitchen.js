@@ -824,6 +824,43 @@ export function dakinisParseReceiptReference(referenceId) {
   return { unitCost, average, purchaseQty, purchaseUnit: match[4], factor };
 }
 
+/** Un coste escrito a mano. La recepción valorada sigue en el movimiento `compra`. */
+export function dakinisCostChangeSource(previous) {
+  return previous == null ? "opening_balance" : "manual";
+}
+
+export function dakinisCostChangeReason(source) {
+  return source === "opening_balance" ? "coste-inicial" : "coste-manual";
+}
+
+function dakinisCostChangeToken(value) {
+  return value == null ? "-" : String(value);
+}
+
+export function dakinisCostChangeReference({ source, previous, next, actor }) {
+  const who = String(actor || "").replace(/:/g, "").trim().slice(0, 80) || "-";
+  return `Cost:${source}:${dakinisCostChangeToken(previous)}:${dakinisCostChangeToken(next)}:${who}`;
+}
+
+export function dakinisParseCostChangeReference(referenceId) {
+  const match = /^Cost:(opening_balance|manual):([^:]*):([^:]*):([^:]*)$/.exec(String(referenceId || ""));
+  if (!match) return null;
+  const read = (raw) => {
+    if (raw === "-") return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  const previous = read(match[2]);
+  const next = read(match[3]);
+  if (previous === undefined || next === undefined) return null;
+  return {
+    source: match[1],
+    previous,
+    next,
+    actor: match[4] === "-" ? "" : match[4]
+  };
+}
+
 /**
  * Coste de un plan de producción: cantidad de insumo × coste unitario.
  * Si falta el coste de algún insumo, total es null y `missing` lista esos slugs.
