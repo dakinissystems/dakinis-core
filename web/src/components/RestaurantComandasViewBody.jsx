@@ -13,6 +13,22 @@ import { DAKINIS_RESTAURANT_PAYMENT_IDS } from "@dakinis/shared/catalog/restaura
 
 const STATUS_FLOW = ["nueva", "cocina", "lista", "entregada", "cancelada"];
 
+function dakinisOrderSnapshotText(snapshot, t) {
+  if (!snapshot || typeof snapshot !== "object") return null;
+  const cost = Number(snapshot.foodCostEur);
+  const margin = Number(snapshot.marginEur);
+  if (Number.isFinite(cost) && Number.isFinite(margin)) {
+    return t("fermina.orderCostSnapshot", { cost: cost.toFixed(2), margin: margin.toFixed(2) });
+  }
+  return t("fermina.orderCostOpen");
+}
+
+function OrderCostSnapshotNote({ snapshot, t }) {
+  const text = dakinisOrderSnapshotText(snapshot, t);
+  if (!text) return null;
+  return <p className="kpi-label">{text}</p>;
+}
+
 export function RestaurantComandasMesasView(props) {
   const {
     t,
@@ -357,6 +373,7 @@ export function RestaurantComandasActivasView({
               <p>
                 <strong>{o.total?.toFixed(2)} €</strong>
               </p>
+              <OrderCostSnapshotNote snapshot={o.costSnapshot} t={t} />
               <div className="fermina-order-card__actions">
                 <button
                   type="button"
@@ -633,12 +650,13 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
             <th>{t("fermina.colChannel")}</th>
             <th>{t("fermina.colPayment")}</th>
             <th>{t("fermina.colTotal")}</th>
+            <th>{t("fermina.colMargin")}</th>
           </tr>
         </thead>
         <tbody>
           {dayClose.closed.length === 0 ? (
             <tr>
-              <td colSpan={5} className="lead">
+              <td colSpan={6} className="lead">
                 {t("fermina.dayCloseEmpty")}
               </td>
             </tr>
@@ -650,6 +668,7 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
                 <td>{dakinisRestaurantChannelLabel(o.channel, t)}</td>
                 <td>{dakinisRestaurantPaymentLabel(o.paymentMethod, t)}</td>
                 <td>{o.total?.toFixed(2)} €</td>
+                <td>{dakinisOrderSnapshotText(o.costSnapshot, t) || "—"}</td>
               </tr>
             ))
           )}

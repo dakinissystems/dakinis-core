@@ -469,6 +469,61 @@ export function dakinisDishFoodCostFields(recipe, unitCostBySlug, nameBySlug) {
   return { foodCostEur: estimate.total };
 }
 
+function dakinisMoney(value) {
+  if (value == null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Foto económica de una venta. Copia cantidades y costes; no apunta a la receta viva.
+ * `complete` es false si alguna línea del pedido no entró en el plan: el margen queda null.
+ * @param {{
+ *   at: string,
+ *   plan: Array<{ recipeSlug: string, batches: number }>,
+ *   recipes: Array<{ slug: string, lines?: Array<{ itemSlug?: string, quantity?: number }> }>,
+ *   unitCostBySlug: Record<string, number>,
+ *   priceEur: unknown,
+ *   complete?: boolean
+ * }} input
+ */
+export function dakinisSaleCostSnapshot(input) {
+  const plan = Array.isArray(input?.plan) ? input.plan : [];
+  const recipes = Array.isArray(input?.recipes) ? input.recipes : [];
+  const estimate = dakinisRestaurantPlanCost(plan, recipes, input?.unitCostBySlug);
+  const priceEur = dakinisMoney(input?.priceEur);
+  const foodCostEur = estimate.total;
+  const marginEur =
+    input?.complete === false || foodCostEur == null || priceEur == null
+      ? null
+      : Math.round((priceEur - foodCostEur) * 100) / 100;
+  return {
+    at: String(input?.at || ""),
+    lines: estimate.lines.map((line) => ({
+      slug: line.itemSlug,
+      quantity: line.quantity,
+      unitCost: line.unitCost,
+      cost: line.cost
+    })),
+    missing: estimate.missing,
+    foodCostEur,
+    priceEur,
+    marginEur,
+    recipes: plan.map((row) => {
+      const recipe = recipes.find((item) => item.slug === row.recipeSlug);
+      const lines = [];
+      for (const line of recipe?.lines || []) {
+        const itemSlug = typeof line?.itemSlug === "string" ? line.itemSlug.trim() : "";
+        const quantity = Number(line?.quantity);
+        if (!itemSlug || !Number.isFinite(quantity)) continue;
+        lines.push({ itemSlug, quantity });
+      }
+      return { slug: row.recipeSlug, batches: row.batches, lines };
+    })
+  };
+}
+
 export const DAKINIS_REORDER_WINDOW_DAYS = 7;
 
 export function dakinisParseTimestamp(value) {
