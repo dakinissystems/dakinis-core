@@ -23,6 +23,20 @@ test("weighted average ignores a zero or negative on-hand balance", () => {
   assert.equal(dakinisWeightedAverageCost({ onHand: 10, average: 1, receivedQty: 4, unitCost: 0 }), null);
 });
 
+test("the average is rounded once, after the full receipt cost is applied", () => {
+  const plan = dakinisPlanStockReceipt(
+    { quantity: 6, lineCostEur: 2 },
+    { unit: "u", quantity: 1, unitCost: 1 }
+  );
+  assert.equal(plan.ok, true);
+  assert.equal(plan.unitCost, 0.3333);
+  assert.equal(plan.average, 0.4286);
+  assert.equal(
+    dakinisWeightedAverageCost({ onHand: 1, average: 1, receivedQty: 6, unitCost: 2 / 6 }),
+    0.4286
+  );
+});
+
 test("a receipt converts within a dimension and requires a pack factor otherwise", () => {
   const kilos = dakinisPlanStockReceipt(
     { quantity: 1, purchaseUnit: "kg", lineCostEur: 2 },
