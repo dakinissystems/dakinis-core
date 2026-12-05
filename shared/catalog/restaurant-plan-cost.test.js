@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   dakinisDishFoodCostFields,
+  dakinisInventoryIntegrity,
+  dakinisPreviewSaleRestore,
   dakinisPutStockUnitCost,
   dakinisReorderFromMovements,
   dakinisStockMoveReason,
@@ -84,6 +86,54 @@ test("waste is an outgoing reason and sums only merma in the window", () => {
   );
   assert.equal(hints.stk_harina.wasted, 40);
   assert.equal(hints.stk_sal, undefined);
+});
+
+test("cancelling a sale restores each deducted line once", () => {
+  const first = dakinisPreviewSaleRestore("ord_1", [
+    { stockItemId: "stk_pan", delta: -2, referenceId: "SaleDeduct:ord_1" },
+    { stockItemId: "stk_chorizo", delta: -2, referenceId: "SaleDeduct:ord_1" }
+  ]);
+  assert.equal(first.ok, true);
+  assert.equal(first.referenceId, "SaleRestore:ord_1");
+  assert.deepEqual(first.lines, [
+    { stockItemId: "stk_pan", quantity: 2 },
+    { stockItemId: "stk_chorizo", quantity: 2 }
+  ]);
+  const again = dakinisPreviewSaleRestore("ord_1", [
+    { stockItemId: "stk_pan", delta: -2, referenceId: "SaleDeduct:ord_1" },
+    { stockItemId: "stk_pan", delta: 2, referenceId: "SaleRestore:ord_1" }
+  ]);
+  assert.equal(again.reason, "already_restored");
+  const none = dakinisPreviewSaleRestore("ord_2", []);
+  assert.equal(none.reason, "nothing_to_restore");
+});
+
+test("integrity flags an unlinked dish, a batch sold as a plate, a missing cost and an uncounted zero", () => {
+  const report = dakinisInventoryIntegrity({
+    menuItems: [
+      { id: "dish_suelto", name: "Flan", recipeSlug: "" },
+      { id: "dish_emp", name: "Empanada", recipeSlug: "empanadas-docena" }
+    ],
+    recipes: [
+      {
+        slug: "empanadas-docena",
+        name: "Empanadas (3 docenas)",
+        outputQuantity: 36,
+        outputUnit: "u",
+        lines: [{ itemSlug: "carne", quantity: 1000 }]
+      }
+    ],
+    stockItems: [
+      { name: "Carne picada", slug: "carne", quantity: 0, movementCount: 0 },
+      { name: "Harina", slug: "harina", quantity: 0, movementCount: 1 }
+    ],
+    unitCostBySlug: {}
+  });
+  assert.equal(report.ok, false);
+  assert.deepEqual(
+    report.issues.map((issue) => issue.code),
+    ["dish_without_recipe", "batch_sold_as_plate", "ingredient_without_cost", "stock_not_initialized"]
+  );
 });
 
 test("zero is a stored cost; negative, blank and unsafe keys are dropped", () => {

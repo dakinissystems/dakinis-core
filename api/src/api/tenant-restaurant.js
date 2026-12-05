@@ -39,6 +39,8 @@ import {
   dakinisRestaurantPlanOutputs,
   dakinisRestaurantValidatePlan,
   dakinisStockUnitCostNumber,
+  dakinisInventoryIntegrity,
+  dakinisMenuMetaRecipeSlug,
   dakinisStockUnitCostsFromConfig,
   dakinisShouldAutoSeedKitchenStock,
   dakinisLooksLikeOrphanedZeroDefaultKitchenSeed,
@@ -452,6 +454,51 @@ async function dakinisAttachReorderHints(businessId, items) {
   }
 }
 
+async function dakinisLoadInventoryIntegrity(businessId, items, recipes, unitCosts) {
+  let menuRows = [];
+  let countRows = [];
+  try {
+    menuRows = await dakinisQueryAll(
+      `SELECT id, name, meta_json FROM tenant_menu_items WHERE business_id = ?`,
+      [businessId]
+    );
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+  }
+  try {
+    countRows = await dakinisQueryAll(
+      `SELECT stock_item_id, COUNT(*) AS n
+         FROM tenant_stock_movements
+        WHERE business_id = ?
+        GROUP BY stock_item_id`,
+      [businessId]
+    );
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+  }
+  const countById = new Map(countRows.map((row) => [row.stock_item_id, Number(row.n) || 0]));
+  const menuItems = menuRows.map((row) => {
+    let meta = {};
+    try {
+      meta = JSON.parse(row.meta_json || "{}");
+    } catch {
+      meta = {};
+    }
+    return { id: row.id, name: row.name, recipeSlug: dakinisMenuMetaRecipeSlug(meta) || "" };
+  });
+  return dakinisInventoryIntegrity({
+    menuItems,
+    recipes,
+    stockItems: items.map((item) => ({
+      name: item.name,
+      slug: item.slug,
+      quantity: item.quantity,
+      movementCount: countById.get(item.id) || 0
+    })),
+    unitCostBySlug: unitCosts
+  });
+}
+
 export async function dakinisHandleRestaurantKitchenGet(req) {
   const gate = dakinisRestaurantOnly(req.dakinisBusiness);
   if (gate) return gate;
@@ -546,10 +593,13 @@ export async function dakinisHandleRestaurantKitchenGet(req) {
     movements = [];
   }
 
+  const integrity = await dakinisLoadInventoryIntegrity(businessId, items, recipes, unitCosts);
+
   return dakinisJsonSuccess(
     {
       items,
       recipes,
+      integrity,
       maxPerRecipe,
       productionHistory: batches,
       movements: movements.map((row) => ({

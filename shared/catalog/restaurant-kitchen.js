@@ -623,3 +623,88 @@ export function dakinisSaleDeductReferenceId(orderId) {
   const id = String(orderId || "").trim();
   return id ? `SaleDeduct:${id}` : null;
 }
+
+export function dakinisSaleRestoreReferenceId(orderId) {
+  const id = String(orderId || "").trim();
+  return id ? `SaleRestore:${id}` : null;
+}
+
+/**
+ * Revierte un descuento de venta ya aplicado. Una sola vez.
+ * No distingue anulación parcial ni reembolso de caja.
+ * Volver a cobrar el mismo pedido no descuenta otra vez: SaleDeduct sigue presente.
+ * @param {string} orderId
+ * @param {Array<{ stockItemId?: string, delta?: number, referenceId?: string }>} movements
+ */
+export function dakinisPreviewSaleRestore(orderId, movements) {
+  const deductRef = dakinisSaleDeductReferenceId(orderId);
+  const restoreRef = dakinisSaleRestoreReferenceId(orderId);
+  if (!deductRef || !restoreRef) return { skipped: true, reason: "missing_ids" };
+  const rows = Array.isArray(movements) ? movements : [];
+  if (rows.some((row) => row?.referenceId === restoreRef)) {
+    return { skipped: true, reason: "already_restored", referenceId: restoreRef };
+  }
+  const lines = [];
+  for (const row of rows) {
+    if (row?.referenceId !== deductRef) continue;
+    const delta = Number(row.delta);
+    const stockItemId = String(row.stockItemId || "");
+    if (!stockItemId || !Number.isFinite(delta) || delta >= 0) continue;
+    lines.push({ stockItemId, quantity: Math.abs(delta) });
+  }
+  if (!lines.length) return { skipped: true, reason: "nothing_to_restore", referenceId: restoreRef };
+  return { ok: true, referenceId: restoreRef, lines };
+}
+
+/**
+ * Avisos de carta, coste y stock sin escribir nada.
+ * Un stock a 0 con movimientos es un conteo. Sin movimientos, no está configurado.
+ */
+export function dakinisInventoryIntegrity({ menuItems, recipes, stockItems, unitCostBySlug }) {
+  const issues = [];
+  const recipeBySlug = new Map((recipes || []).filter((row) => row?.slug).map((row) => [row.slug, row]));
+  const costSeen = new Set();
+  for (const dish of menuItems || []) {
+    const name = dish?.name || dish?.id || "Plato";
+    const slug = typeof dish?.recipeSlug === "string" ? dish.recipeSlug.trim() : "";
+    if (!slug) {
+      issues.push({ code: "dish_without_recipe", name });
+      continue;
+    }
+    const recipe = recipeBySlug.get(slug);
+    if (!recipe) {
+      issues.push({ code: "unknown_recipe", name, recipeSlug: slug });
+      continue;
+    }
+    const output = Number(recipe.outputQuantity);
+    if (Number.isFinite(output) && output > 1) {
+      issues.push({
+        code: "batch_sold_as_plate",
+        name,
+        recipeName: recipe.name || slug,
+        outputQuantity: output,
+        outputUnit: recipe.outputUnit || ""
+      });
+    }
+    for (const line of recipe.lines || []) {
+      const itemSlug = line?.itemSlug;
+      if (!itemSlug || costSeen.has(`${slug}:${itemSlug}`)) continue;
+      if (dakinisStockUnitCostNumber(unitCostBySlug?.[itemSlug]) != null) continue;
+      costSeen.add(`${slug}:${itemSlug}`);
+      issues.push({
+        code: "ingredient_without_cost",
+        name,
+        itemName: line.name || itemSlug,
+        itemSlug
+      });
+    }
+  }
+  for (const item of stockItems || []) {
+    const qty = Number(item?.quantity);
+    const movements = Number(item?.movementCount);
+    if (qty === 0 && movements === 0) {
+      issues.push({ code: "stock_not_initialized", name: item.name || item.slug || "Insumo" });
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}

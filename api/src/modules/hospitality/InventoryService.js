@@ -14,7 +14,9 @@ import {
   dakinisMenuMetaRecipeSlug,
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantSalePlanFromOrderLines,
-  dakinisSaleDeductReferenceId
+  dakinisPreviewSaleRestore,
+  dakinisSaleDeductReferenceId,
+  dakinisSaleRestoreReferenceId
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import {
   DAKINIS_HOSPITALITY_EVENTS,
@@ -228,6 +230,44 @@ export async function dakinisApplySaleDeductForOrder(p) {
   };
 }
 
+/**
+ * Put back what SaleDeduct removed. Idempotent via SaleRestore:{orderId}.
+ * @param {{ businessId: string, orderId: string }} p
+ */
+export async function dakinisApplySaleRestoreForOrder(p) {
+  const businessId = String(p?.businessId || "").trim();
+  const orderId = String(p?.orderId || "").trim();
+  const deductRef = dakinisSaleDeductReferenceId(orderId);
+  const restoreRef = dakinisSaleRestoreReferenceId(orderId);
+  if (!businessId || !deductRef || !restoreRef) {
+    return { skipped: true, reason: "missing_ids" };
+  }
+
+  const rows = await dakinisQueryAll(
+    `SELECT stock_item_id, delta, reference_id
+       FROM tenant_stock_movements
+      WHERE business_id = ? AND reference_id IN (?, ?)`,
+    [businessId, deductRef, restoreRef]
+  );
+  const preview = dakinisPreviewSaleRestore(
+    orderId,
+    rows.map((row) => ({
+      stockItemId: row.stock_item_id,
+      delta: row.delta,
+      referenceId: row.reference_id
+    }))
+  );
+  if (!preview.ok) return preview;
+
+  const { dakinisAdjustStock } = await import("../../api/tenant-restaurant.js");
+  const restored = [];
+  for (const line of preview.lines) {
+    await dakinisAdjustStock(businessId, line.stockItemId, line.quantity, "venta-anulada", preview.referenceId);
+    restored.push(line);
+  }
+  return { ok: true, referenceId: preview.referenceId, restored };
+}
+
 let saleDeductRegistered = false;
 
 /** Register once from hospitality event bootstrap. */
@@ -238,6 +278,14 @@ export function dakinisRegisterSaleDeductListener() {
     dakinisApplySaleDeductForOrder(p).catch((err) => {
       console.warn(
         "[hospitality:sale-deduct]",
+        err instanceof Error ? err.message : err
+      );
+    });
+  });
+  dakinisHospitalityOn(DAKINIS_HOSPITALITY_EVENTS.Cancelled, (p) => {
+    dakinisApplySaleRestoreForOrder(p).catch((err) => {
+      console.warn(
+        "[hospitality:sale-restore]",
         err instanceof Error ? err.message : err
       );
     });
