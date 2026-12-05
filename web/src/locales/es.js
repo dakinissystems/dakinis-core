@@ -1468,6 +1468,7 @@ export default {
     batches: "Tandas",
     simulate: "Simular consumo",
     registerProduction: "Registrar producción",
+    actualOutput: "Salieron",
     planOk: "Plan viable:",
     shortage: "Falta {item}: necesitas {needed}, hay {available}",
     lastProductions: "Últimas producciones",

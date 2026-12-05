@@ -1467,6 +1467,7 @@ export default {
     batches: "Batches",
     simulate: "Simulate consumption",
     registerProduction: "Register production",
+    actualOutput: "Came out",
     planOk: "Viable plan:",
     shortage: "Short {item}: need {needed}, have {available}",
     lastProductions: "Recent production runs",
