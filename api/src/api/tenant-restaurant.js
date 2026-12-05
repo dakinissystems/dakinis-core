@@ -30,6 +30,7 @@ import {
   DAKINIS_FERMINA_STOCK_ITEMS,
   DAKINIS_RESTAURANT_DEFAULT_ITEMS,
   DAKINIS_RESTAURANT_DEFAULT_RECIPES,
+  dakinisCashDateKey,
   dakinisPutStockUnitCost,
   dakinisReorderFromMovements,
   dakinisStockMoveReason,
@@ -1509,7 +1510,11 @@ export async function dakinisHandleRestaurantCashClosePost(req, rawBody) {
   }
 
   const closedAt = new Date().toISOString();
-  const dateKey = String(body.dateKey || closedAt.slice(0, 10));
+  const provided = body.dateKey == null ? "" : String(body.dateKey).trim();
+  if (provided && !dakinisCashDateKey(provided)) {
+    return dakinisJsonError(400, "VALIDATION_ERROR", "Indica el día del cierre.");
+  }
+  const dateKey = dakinisCashDateKey(provided) || closedAt.slice(0, 10);
   const actorEmail = req.dakinisAuth?.email || null;
   const actorUserId = req.dakinisAuth?.userId || null;
   await dakinisAuditLog({
