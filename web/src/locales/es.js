@@ -1627,7 +1627,7 @@ export default {
     statusError: "Error al actualizar estado",
     invoiceError: "Error al crear factura",
     dayCloseTitle: "Cierre del día (control)",
-    dayCloseLead: "Comandas entregadas creadas hoy. El margen usa la foto de cada cobro.",
+    dayCloseLead: "Comandas entregadas hoy. El margen usa la foto de cada cobro.",
     dayCloseFood: "Comida",
     dayCloseMargin: "Margen",
     dayCloseMarginIncomplete: "Margen incompleto: alguna comanda no tiene foto de coste.",

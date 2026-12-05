@@ -51,7 +51,7 @@ export const DAKINIS_RESTAURANT_APP_CHANNEL_IDS = RESTAURANT_CHANNEL_IDS.filter(
   dakinisRestaurantIsAppChannel(id)
 );
 
-/** Totales de cierre: comandas entregadas creadas en el día de calendario local. */
+/** Totales de cierre: comandas entregadas en el día de calendario local. */
 export function dakinisRestaurantDayCloseSummary(orders, t, now = new Date()) {
   const figures = dakinisDayCloseFigures(orders, now);
   return {

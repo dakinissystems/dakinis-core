@@ -360,8 +360,10 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
     }
     if (!move.skipped) tablePatch = move.patch;
   }
+  const delivering = body.status === "entregada" && prevStatus !== "entregada" && !current.deliveredAt;
   const next = {
     ...current,
+    ...(delivering ? { deliveredAt: new Date().toISOString() } : {}),
     ...(body.status ? { status: body.status } : {}),
     ...(body.table !== undefined ? { table: String(body.table).trim() } : {}),
     ...(tablePatch?.customerName && body.customerName === undefined ? { customerName: tablePatch.customerName } : {}),

@@ -58,3 +58,17 @@ test("day close leaves the margin empty when one delivered order has no snapshot
   assert.equal(figures.foodCostEur, 4);
   assert.equal(figures.marginEur, null);
 });
+
+test("day close follows the delivery time when the order was opened another day", () => {
+  const tomorrow = new Date(2026, 11, 6, 0, 30, 0).toISOString();
+  const figures = dakinisDayCloseFigures(
+    [
+      { id: "carry", status: "entregada", createdAt: yesterday, deliveredAt: today, total: 6 },
+      { id: "later", status: "entregada", createdAt: today, deliveredAt: tomorrow, total: 50 },
+      { id: "legacy", status: "entregada", createdAt: today, total: 2 }
+    ],
+    now
+  );
+  assert.deepEqual(figures.closed.map((order) => order.id), ["carry", "legacy"]);
+  assert.equal(figures.grandTotal, 8);
+});
