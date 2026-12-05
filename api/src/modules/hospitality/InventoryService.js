@@ -9,9 +9,9 @@
  * @see docs/TEMP-OPORTUNIDADES-FUNCIONALES.md §10.1
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { dakinisSqlTimestampNow } from "../../db/dialect.js";
-import { dakinisQueryAll, dakinisQueryOne, dakinisRun, dakinisWithTransaction } from "../../db/query.js";
+import { dakinisQueryAll, dakinisQueryOne, dakinisWithTransaction } from "../../db/query.js";
 import {
   dakinisMenuMetaRecipeSlug,
   dakinisRestaurantPlanConsumption,
@@ -28,6 +28,7 @@ import {
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import {
   DAKINIS_HOSPITALITY_EVENTS,
+  dakinisHospitalityEmit,
   dakinisHospitalityOn
 } from "./events.js";
 
@@ -111,13 +112,13 @@ async function dakinisLoadSaleDeductMode(businessId) {
   return dakinisNormalizeSaleDeductMode(config?.hospitality?.saleDeductMode, { unsetDefault: "soft" });
 }
 
-async function dakinisSaleDeductAlreadyApplied(businessId, referenceId) {
-  if (!referenceId) return false;
-  const row = await dakinisQueryOne(
-    `SELECT id FROM tenant_stock_movements WHERE business_id = ? AND reference_id = ? LIMIT 1`,
-    [businessId, referenceId]
-  );
-  return Boolean(row?.id);
+function dakinisSaleDeductMovementId(businessId, orderId, slug) {
+  const digest = createHash("sha256").update(`${businessId}\0${orderId}\0${slug}`).digest("hex").slice(0, 24);
+  return `sd_${digest}`;
+}
+
+function dakinisIsUniqueConstraint(error) {
+  return /unique|constraint/i.test(String(error?.message || error));
 }
 
 async function dakinisLoadRecipes(businessId) {
@@ -180,10 +181,6 @@ export async function dakinisApplySaleDeductForOrder(p) {
   }
 
   const referenceId = dakinisSaleDeductReferenceId(orderId);
-  if (await dakinisSaleDeductAlreadyApplied(businessId, referenceId)) {
-    return { skipped: true, reason: "already_applied", referenceId };
-  }
-
   const order = await dakinisLoadOrderPayload(businessId, orderId);
   if (!order) {
     return { skipped: true, reason: "order_not_found", referenceId };
@@ -216,24 +213,97 @@ export async function dakinisApplySaleDeductForOrder(p) {
     };
   }
 
-  await dakinisSaveOrderCostSnapshot(businessId, orderId, costSnapshot);
-
-  const { dakinisAdjustStock } = await import("../../api/tenant-restaurant.js");
-  const stockBySlug = await dakinisQueryAll(
-    `SELECT id, slug FROM tenant_stock_items WHERE business_id = ?`,
-    [businessId]
-  );
-  const idBySlug = Object.fromEntries(stockBySlug.map((r) => [r.slug, r.id]));
-
-  const applied = [];
-  for (const [slug, qty] of Object.entries(preview.needed)) {
-    const itemId = idBySlug[slug];
-    if (!itemId || !(qty > 0)) continue;
-    await dakinisAdjustStock(businessId, itemId, -qty, "venta", referenceId);
-    applied.push({ slug, qty });
+  let outcome;
+  try {
+    outcome = await dakinisWithTransaction(async (tx) => {
+      await dakinisSaveOrderCostSnapshotTx(tx, businessId, orderId, costSnapshot);
+      const existing = await tx.queryAll(
+        `SELECT stock_item_id FROM tenant_stock_movements WHERE business_id = ? AND reference_id = ?`,
+        [businessId, referenceId]
+      );
+      const done = new Set(existing.map((row) => row.stock_item_id));
+      const applied = [];
+      for (const [slug, qty] of Object.entries(preview.needed)) {
+        if (!(qty > 0)) continue;
+        const item = await tx.queryOne(
+          `SELECT id FROM tenant_stock_items WHERE business_id = ? AND slug = ?`,
+          [businessId, slug]
+        );
+        if (!item || done.has(item.id)) continue;
+        const inserted = await tx.run(
+          `INSERT INTO tenant_stock_movements (id, business_id, stock_item_id, delta, reason, reference_id)
+           SELECT ?, ?, ?, ?, 'venta', ?
+           WHERE NOT EXISTS (
+             SELECT 1 FROM tenant_stock_movements
+              WHERE business_id = ? AND reference_id = ? AND stock_item_id = ?
+           )`,
+          [
+            dakinisSaleDeductMovementId(businessId, orderId, slug),
+            businessId,
+            item.id,
+            -qty,
+            referenceId,
+            businessId,
+            referenceId,
+            item.id
+          ]
+        );
+        if ((inserted?.changes ?? 0) < 1) continue;
+        await tx.run(
+          `UPDATE tenant_stock_items
+              SET quantity = quantity + ?, updated_at = ${dakinisSqlTimestampNow()}
+            WHERE id = ? AND business_id = ?`,
+          [-qty, item.id, businessId]
+        );
+        applied.push({ slug, qty });
+      }
+      if (!applied.length && done.size) return { skipped: true, reason: "already_applied", referenceId };
+      return {
+        ok: true,
+        mode,
+        referenceId,
+        applied,
+        costSnapshot,
+        unresolved: preview.unresolved,
+        skipped: preview.skipped
+      };
+    });
+  } catch (error) {
+    if (!dakinisIsUniqueConstraint(error)) throw error;
+    const prior = await dakinisQueryOne(
+      `SELECT id FROM tenant_stock_movements WHERE business_id = ? AND reference_id = ? LIMIT 1`,
+      [businessId, referenceId]
+    );
+    if (!prior?.id) throw error;
+    return { skipped: true, reason: "already_applied", referenceId };
   }
 
-  if (preview.unresolved.length || preview.skipped.length) {
+  if (outcome.applied?.length) {
+    const { dakinisSyncLowStockToHub } = await import("../../api/tenant-restaurant.js");
+    await dakinisSyncLowStockToHub(businessId).catch(() => {});
+    for (const line of outcome.applied) {
+      const row = await dakinisQueryOne(
+        `SELECT id, slug, name, quantity, min_quantity FROM tenant_stock_items WHERE business_id = ? AND slug = ?`,
+        [businessId, line.slug]
+      );
+      if (!row) continue;
+      dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.StockReduced, {
+        businessId,
+        stockId: row.id,
+        slug: row.slug,
+        name: row.name,
+        quantity: Number(row.quantity),
+        minQuantity: Number(row.min_quantity),
+        delta: -line.qty,
+        reason: "venta",
+        referenceId,
+        eventId: `StockReduced:${referenceId}:${row.id}`,
+        lowStock: Number(row.quantity) <= Number(row.min_quantity)
+      });
+    }
+  }
+
+  if (outcome.ok && (preview.unresolved.length || preview.skipped.length)) {
     console.info("[hospitality:sale-deduct] partial", {
       businessId,
       orderId,
@@ -242,15 +312,7 @@ export async function dakinisApplySaleDeductForOrder(p) {
     });
   }
 
-  return {
-    ok: true,
-    mode,
-    referenceId,
-    applied,
-    costSnapshot,
-    unresolved: preview.unresolved,
-    skipped: preview.skipped
-  };
+  return outcome;
 }
 
 async function dakinisLoadStockUnitCosts(businessId) {
@@ -265,8 +327,8 @@ async function dakinisLoadStockUnitCosts(businessId) {
 }
 
 /** Primera foto gana. Un cobro repetido no recalcula el margen con el coste de después. */
-async function dakinisSaveOrderCostSnapshot(businessId, orderId, snapshot) {
-  const row = await dakinisQueryOne(
+async function dakinisSaveOrderCostSnapshotTx(tx, businessId, orderId, snapshot) {
+  const row = await tx.queryOne(
     `SELECT payload FROM tenant_records WHERE id = ? AND business_id = ? AND entity = 'restaurant_order'`,
     [orderId, businessId]
   );
@@ -279,12 +341,16 @@ async function dakinisSaveOrderCostSnapshot(businessId, orderId, snapshot) {
   }
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.costSnapshot) return false;
   payload.costSnapshot = snapshot;
-  await dakinisRun(`UPDATE tenant_records SET payload = ? WHERE id = ? AND business_id = ?`, [
+  await tx.run(`UPDATE tenant_records SET payload = ? WHERE id = ? AND business_id = ?`, [
     JSON.stringify(payload),
     orderId,
     businessId
   ]);
   return true;
+}
+
+async function dakinisSaveOrderCostSnapshot(businessId, orderId, snapshot) {
+  return dakinisWithTransaction((tx) => dakinisSaveOrderCostSnapshotTx(tx, businessId, orderId, snapshot));
 }
 
 /**

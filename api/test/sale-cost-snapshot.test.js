@@ -200,3 +200,24 @@ test("an unmapped line keeps the known food cost and leaves the stored margin op
     assert.equal(dakinisOrderSnapshot(db).marginEur, null);
   });
 });
+
+test("a retry finishes the ingredient that was not deducted", async () => {
+  await dakinisWithTempDb(async (db) => {
+    db.prepare(`UPDATE tenant_stock_items SET quantity = 97 WHERE id = 'stk_pan'`).run();
+    db.prepare(
+      `INSERT INTO tenant_stock_movements (id, business_id, stock_item_id, delta, reason, reference_id)
+       VALUES ('sm_old', 'biz_t', 'stk_pan', -2, 'venta', 'SaleDeduct:ord_1')`
+    ).run();
+    const { dakinisApplySaleDeductForOrder } = await import("../src/modules/hospitality/InventoryService.js");
+    const retry = await dakinisApplySaleDeductForOrder({ businessId: "biz_t", orderId: "ord_1" });
+    assert.equal(retry.ok, true);
+    assert.deepEqual(retry.applied, [{ slug: "chorizo", qty: 2 }]);
+    assert.equal(db.prepare(`SELECT quantity FROM tenant_stock_items WHERE id = 'stk_pan'`).get().quantity, 97);
+    assert.equal(db.prepare(`SELECT quantity FROM tenant_stock_items WHERE id = 'stk_cho'`).get().quantity, 97);
+    const again = await dakinisApplySaleDeductForOrder({ businessId: "biz_t", orderId: "ord_1" });
+    assert.equal(again.reason, "already_applied");
+    assert.equal(db.prepare(`SELECT quantity FROM tenant_stock_items WHERE id = 'stk_cho'`).get().quantity, 97);
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM tenant_stock_movements WHERE stock_item_id = 'stk_pan'`).get().n, 1);
+    assert.equal(dakinisOrderSnapshot(db).marginEur, 6.7);
+  });
+});
