@@ -225,6 +225,7 @@ function AppRoutes() {
       <Route path="/app/crm" element={<GuardedCrm navigate={nav} />} />
       <Route path="/app/ventas" element={<GuardedVentas navigate={nav} />} />
       <Route path="/app/inventario" element={<GuardedInventario navigate={nav} />} />
+      <Route path="/app/sala" element={<Navigate to="/sistema/restaurante?task=sala" replace />} />
       <Route path="/app/reportes" element={<GuardedReportes navigate={nav} />} />
       <Route path="/app/messages" element={<Navigate to="/app/whatsapp/conversations" replace />} />
       <Route path="/app/whatsapp" element={<Navigate to="/app/whatsapp/conversations" replace />} />
