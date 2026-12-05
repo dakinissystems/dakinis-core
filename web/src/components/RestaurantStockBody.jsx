@@ -510,7 +510,9 @@ export function RestaurantStockInventoryGrid({
   dakinisApplyDemoPurchase,
   dakinisSaveUnitCost,
   plan,
+  actualBySlug,
   itemNames,
+  dakinisSetActualOutput,
   dakinisUpdatePlanBatch,
   dakinisRunSimulate,
   apiSession,
@@ -627,6 +629,19 @@ export function RestaurantStockInventoryGrid({
                 onChange={(e) => dakinisUpdatePlanBatch(recipe.slug, e.target.value)}
               />
             </label>
+            {Number(plan.find((p) => p.recipeSlug === recipe.slug)?.batches) > 0 ? (
+              <label className="mockup-field">
+                <span>{t("kitchen.actualOutput", "Salieron")}</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder={String(Number(recipe.outputQuantity) * Number(plan.find((p) => p.recipeSlug === recipe.slug)?.batches || 0))}
+                  value={actualBySlug?.[recipe.slug] ?? ""}
+                  onChange={(event) => dakinisSetActualOutput?.(recipe.slug, event.target.value)}
+                />
+              </label>
+            ) : null}
           </div>
         ))}
         <ProductionAvailability t={t} kitchen={kitchen} plan={plan} itemNames={itemNames} />
@@ -848,7 +863,12 @@ export function RestaurantStockProductionHistory({ t, kitchen, dateLocale }) {
             {b.outputs?.map((o) => (
               <span key={o.recipeSlug}>
                 {" "}
-                · {o.totalOutput} {o.outputLabel}
+                ·{" "}
+                {o.actualOutput == null
+                  ? `${o.totalOutput} ${o.outputLabel}`
+                  : `${o.actualOutput} de ${o.totalOutput} ${o.outputLabel}${
+                      Number(o.shortfall) > 0 ? ` (${o.shortfall} de menos)` : ""
+                    }`}
               </span>
             ))}
           </li>

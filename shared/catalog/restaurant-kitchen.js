@@ -516,6 +516,35 @@ export function dakinisRestaurantPlanOutputs(plan, recipes) {
 }
 
 /**
+ * Lo que salió frente a lo previsto. No mueve stock: el plan ya consumió los insumos.
+ * Sin `actuals`, el lote queda como hasta ahora. No puede salir más de lo previsto.
+ */
+export function dakinisProductionActuals(outputs, actuals) {
+  if (actuals == null) return { ok: true, outputs: Array.isArray(outputs) ? outputs : [] };
+  if (!Array.isArray(actuals)) return { error: "actuals" };
+  const bySlug = new Map();
+  for (const row of actuals) {
+    const slug = String(row?.recipeSlug || "").trim();
+    const actual = Number(row?.actualOutput);
+    if (!slug || !Number.isFinite(actual) || actual < 0) return { error: "actual" };
+    bySlug.set(slug, actual);
+  }
+  const next = [];
+  for (const output of Array.isArray(outputs) ? outputs : []) {
+    if (!bySlug.has(output.recipeSlug)) return { error: "missing" };
+    const actualOutput = Math.round(bySlug.get(output.recipeSlug) * 1000) / 1000;
+    const totalOutput = Number(output.totalOutput);
+    if (!Number.isFinite(totalOutput) || actualOutput > totalOutput + 1e-9) return { error: "over" };
+    next.push({
+      ...output,
+      actualOutput,
+      shortfall: Math.round((totalOutput - actualOutput) * 1000) / 1000
+    });
+  }
+  return { ok: true, outputs: next };
+}
+
+/**
  * Máximo de batches por receta si se dedicara todo el stock a esa receta.
  */
 export function dakinisRestaurantMaxBatchesPerRecipe(stockBySlug, recipes) {

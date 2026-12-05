@@ -44,6 +44,7 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [plan, setPlan] = useState(() => demoProduction.map((p) => ({ ...p })));
+  const [actualBySlug, setActualBySlug] = useState({});
   const [simulation, setSimulation] = useState(null);
   const [scanQty, setScanQty] = useState("1");
   const [scanDirection, setScanDirection] = useState("in");
@@ -376,7 +377,18 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
       await dakinisTenantJsonFetch("/api/tenant/restaurant/production", apiSession, {
         ...fetchOpts,
         method: "POST",
-        body: { label: "Produccion cocina", plan, notes: "Registrado desde panel restaurante" }
+        body: {
+          label: "Produccion cocina",
+          plan,
+          actuals: active.map((row) => {
+            const raw = actualBySlug[row.recipeSlug];
+            const recipe = (kitchen?.recipes || []).find((item) => item.slug === row.recipeSlug);
+            const planned = Number(recipe?.outputQuantity) * Number(row.batches);
+            const typed = raw == null || String(raw).trim() === "" ? planned : Number(String(raw).replace(",", "."));
+            return { recipeSlug: row.recipeSlug, actualOutput: typed };
+          }),
+          notes: "Registrado desde panel restaurante"
+        }
       });
       setSimulation(null);
       await reload(undefined);
@@ -403,6 +415,10 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
     } finally {
       setBusy(false);
     }
+  }
+
+  function dakinisSetActualOutput(recipeSlug, actualOutput) {
+    setActualBySlug((prev) => ({ ...prev, [recipeSlug]: actualOutput }));
   }
 
   function dakinisUpdatePlanBatch(recipeSlug, batches) {
@@ -458,6 +474,8 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
     dakinisRunSimulate,
     dakinisApplyProduction,
     dakinisSaveUnitCost,
+    actualBySlug,
+    dakinisSetActualOutput,
     dakinisUpdatePlanBatch,
     setBusy,
     setError

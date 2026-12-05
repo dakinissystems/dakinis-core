@@ -36,6 +36,7 @@ import {
   dakinisWasteFromMovements,
   dakinisRestaurantMaxBatchesPerRecipe,
   dakinisRestaurantPlanConsumption,
+  dakinisProductionActuals,
   dakinisRestaurantPlanOutputs,
   dakinisRestaurantValidatePlan,
   dakinisStockUnitCostNumber,
@@ -1151,6 +1152,14 @@ export async function dakinisHandleRestaurantProductionPost(req, rawBody) {
   }
 
   const needed = validation.needed;
+  const planned = dakinisRestaurantPlanOutputs(plan, recipes);
+  const yielded = dakinisProductionActuals(planned, body.actuals === undefined ? null : body.actuals);
+  if (yielded.error === "over") {
+    return dakinisJsonError(409, "PRODUCTION_YIELD", "Salió más de lo previsto. Registra otro lote.");
+  }
+  if (yielded.error) {
+    return dakinisJsonError(400, "VALIDATION_ERROR", "Indica cuánto salió de cada receta.");
+  }
   const batchId = dakinisNewId("pb");
   const label = typeof body.label === "string" ? body.label.trim() : "Produccion";
 
@@ -1163,7 +1172,7 @@ export async function dakinisHandleRestaurantProductionPost(req, rawBody) {
     await dakinisAdjustStock(businessId, row.id, -qty, label, batchId);
   }
 
-  const outputs = dakinisRestaurantPlanOutputs(plan, recipes);
+  const outputs = yielded.outputs;
   await dakinisRun(
     `INSERT INTO tenant_production_batches (id, business_id, label, plan_json, outputs_json, notes)
      VALUES (?, ?, ?, ?, ?, ?)`,
