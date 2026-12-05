@@ -30,6 +30,7 @@ export default function RestaurantMesasPanel({
   onSettleOpenOrders,
   onMoveOrders,
   onSoldOut,
+  onPrepError,
   mesaClosePayment,
   onMesaClosePaymentChange,
   openOrders = []
@@ -175,6 +176,7 @@ export default function RestaurantMesasPanel({
           onPay={handlePay}
           onMoveOrders={onMoveOrders}
           onSoldOut={onSoldOut}
+          onPrepError={onPrepError}
           onClear={() => {
             const next = { ...sessions };
             delete next[selectedTableId];

@@ -26,7 +26,8 @@ export default function RestaurantMesaOpsModal({
   onPay,
   onClear,
   onMoveOrders,
-  onSoldOut
+  onSoldOut,
+  onPrepError
 }) {
   const dialogRef = useRef(null);
   const [query, setQuery] = useState("");
@@ -229,9 +230,26 @@ export default function RestaurantMesaOpsModal({
                           <li key={`${order.id || order.orderNumber}-${line.menuId || idx}`}>
                             <span>
                               {line.qty}× {line.name}
+                              {line.prepError ? ` · ${t("restaurant.prepError")}` : ""}
                             </span>
                             <span className="kpi-label">
-                              {(Number(line.qty || 0) * Number(line.unitPrice || 0)).toFixed(2)} €
+                              {line.prepError
+                                ? t("restaurant.prepErrorUncharged")
+                                : `${(Number(line.qty || 0) * Number(line.unitPrice || 0)).toFixed(2)} €`}
+                              {(order.status === "cocina" || order.status === "lista") &&
+                              !line.prepError &&
+                              !order.payment &&
+                              !order.costSnapshot ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  style={{ marginLeft: "0.5rem" }}
+                                  disabled={busy}
+                                  onClick={() => onPrepError?.(order.id, idx)}
+                                >
+                                  {t("restaurant.prepErrorMark")}
+                                </button>
+                              ) : null}
                             </span>
                           </li>
                         ))}
