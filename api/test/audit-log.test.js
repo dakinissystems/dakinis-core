@@ -33,7 +33,13 @@ test("tenant users audit role change and create", () => {
 
 test("stock adjust paths call inventory.stock_adjust audit", () => {
   const src = fs.readFileSync(path.join(root, "src/api/tenant-restaurant.js"), "utf8");
+  const reasons = fs.readFileSync(
+    path.join(root, "../shared/catalog/restaurant-kitchen.js"),
+    "utf8"
+  );
   assert.match(src, /action:\s*"inventory\.stock_adjust"/);
-  assert.match(src, /salida-manual/);
+  assert.match(src, /dakinisStockMoveReason/);
+  assert.match(reasons, /salida-manual/);
+  assert.match(reasons, /"merma"/);
   assert.match(src, /salida-escaneo/);
 });

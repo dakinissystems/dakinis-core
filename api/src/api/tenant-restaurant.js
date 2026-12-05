@@ -32,6 +32,8 @@ import {
   DAKINIS_RESTAURANT_DEFAULT_RECIPES,
   dakinisPutStockUnitCost,
   dakinisReorderFromMovements,
+  dakinisStockMoveReason,
+  dakinisWasteFromMovements,
   dakinisRestaurantMaxBatchesPerRecipe,
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantPlanOutputs,
@@ -427,7 +429,7 @@ async function dakinisAttachReorderHints(businessId, items) {
     rows = await dakinisQueryAll(
       `SELECT stock_item_id, delta, reason, created_at
          FROM tenant_stock_movements
-        WHERE business_id = ? AND reason = 'venta' AND delta < 0
+        WHERE business_id = ? AND reason IN ('venta', 'merma') AND delta < 0
         ORDER BY created_at DESC
         LIMIT 1000`,
       [businessId]
@@ -436,17 +438,17 @@ async function dakinisAttachReorderHints(businessId, items) {
     if (!dakinisIsMissingRelation(err)) throw err;
     return;
   }
-  const hints = dakinisReorderFromMovements(
-    items,
-    rows.map((row) => ({
-      stockItemId: row.stock_item_id,
-      delta: row.delta,
-      reason: row.reason,
-      createdAt: row.created_at
-    }))
-  );
+  const mapped = rows.map((row) => ({
+    stockItemId: row.stock_item_id,
+    delta: row.delta,
+    reason: row.reason,
+    createdAt: row.created_at
+  }));
+  const hints = dakinisReorderFromMovements(items, mapped);
+  const waste = dakinisWasteFromMovements(items, mapped);
   for (const item of items) {
     if (hints[item.id]) item.reorder = hints[item.id];
+    if (waste[item.id]) item.waste = waste[item.id];
   }
 }
 
@@ -753,7 +755,10 @@ export async function dakinisHandleRestaurantStockMovePost(req, rawBody) {
     return dakinisJsonError(400, "VALIDATION_ERROR", "Stock insuficiente");
   }
 
-  const reason = direction === "out" ? "salida-manual" : "entrada-manual";
+  const reason = dakinisStockMoveReason(direction, body.kind);
+  if (!reason) {
+    return dakinisJsonError(400, "VALIDATION_ERROR", "La merma solo se registra como salida");
+  }
   await dakinisAdjustStock(businessId, row.id, delta, reason, null);
 
   await dakinisAuditLog({
