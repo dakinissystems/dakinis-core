@@ -65,6 +65,7 @@ test("reorder covers the larger of minimum and 7-day sales", () => {
     { now }
   );
   assert.equal(hints.stk_harina.sold, 300);
+  assert.equal(hints.stk_harina.daily, 42.857);
   assert.equal(hints.stk_harina.suggested, 300);
   assert.equal(hints.stk_sal, undefined);
   assert.equal(hints.stk_agua, undefined);

@@ -970,6 +970,7 @@ export function dakinisReorderFromMovements(items, movements, opts = {}) {
     hints[item.id] = {
       windowDays,
       sold: dakinisRoundQty(sold),
+      daily: dakinisRoundQty(sold / windowDays),
       suggested
     };
   }

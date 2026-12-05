@@ -547,7 +547,9 @@ export function RestaurantStockInventoryGrid({
                     {item.reorder ? (
                       <span className="kpi-label" style={{ display: "block" }}>
                         {t("kitchen.reorderHint", {
+                          days: item.reorder.windowDays,
                           sold: dakinisFormatQty(item.reorder.sold, item.unit),
+                          daily: dakinisFormatQty(item.reorder.daily, item.unit),
                           suggested: dakinisFormatQty(item.reorder.suggested, item.unit)
                         })}
                       </span>

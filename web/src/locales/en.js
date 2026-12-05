@@ -1453,7 +1453,7 @@ export default {
     inventory: "Current inventory",
     ingredient: "Ingredient",
     stock: "Stock",
-    reorderHint: "Sold in 7 days: {sold}. Reorder {suggested}.",
+    reorderHint: "Sold in {days} days: {sold}. Average {daily}/day. Reorder {suggested}.",
     wasteHint: "Waste in 7 days: {wasted}.",
     wasteMark: "This outgoing is waste",
     minimum: "Minimum",
