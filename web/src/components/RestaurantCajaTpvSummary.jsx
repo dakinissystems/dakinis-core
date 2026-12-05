@@ -123,6 +123,12 @@ export default function RestaurantCajaTpvSummary({ dayClose, onJumpCierre, busin
             {t("restaurant.cajaExpectedCash", "Efectivo esperado")}
           </span>
         </li>
+        <li>
+          <span className="restaurant-caja-tpv__value">
+            {dayClose.marginEur == null ? "—" : `${Number(dayClose.marginEur).toFixed(2)} €`}
+          </span>
+          <span className="restaurant-caja-tpv__label">{t("restaurant.cajaMargin", "Margen de hoy")}</span>
+        </li>
       </ul>
 
       <div

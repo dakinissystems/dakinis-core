@@ -1,6 +1,6 @@
 import {
   DAKINIS_RESTAURANT_CHANNEL_IDS,
-  DAKINIS_RESTAURANT_PAYMENT_IDS,
+  dakinisDayCloseFigures,
   dakinisNormalizeRestaurantChannel,
   dakinisNormalizeRestaurantPayment
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
@@ -51,37 +51,18 @@ export const DAKINIS_RESTAURANT_APP_CHANNEL_IDS = RESTAURANT_CHANNEL_IDS.filter(
   dakinisRestaurantIsAppChannel(id)
 );
 
-/** Totales de cierre del día (solo pedidos entregados). */
-export function dakinisRestaurantDayCloseSummary(orders, t) {
-  const closed = orders.filter((o) => o.status === "entregada");
-  const byPayment = Object.fromEntries(
-    DAKINIS_RESTAURANT_PAYMENT_IDS.map((id) => [
-      id,
-      { id, label: dakinisRestaurantPaymentLabel(id, t), total: 0, count: 0 }
-    ])
-  );
-  const byChannel = Object.fromEntries(
-    RESTAURANT_CHANNEL_IDS.map((id) => [
-      id,
-      { id, label: dakinisRestaurantChannelLabel(id, t), total: 0, count: 0 }
-    ])
-  );
-  let grandTotal = 0;
-  for (const o of closed) {
-    const total = Number(o.total) || 0;
-    grandTotal += total;
-    const pay = dakinisNormalizeRestaurantPayment(o.paymentMethod);
-    const ch = dakinisNormalizeRestaurantChannel(o.channel);
-    byPayment[pay].total += total;
-    byPayment[pay].count += 1;
-    byChannel[ch].total += total;
-    byChannel[ch].count += 1;
-  }
-  const channelRows = Object.values(byChannel).filter((row) => row.count > 0);
+/** Totales de cierre: comandas entregadas creadas en el día de calendario local. */
+export function dakinisRestaurantDayCloseSummary(orders, t, now = new Date()) {
+  const figures = dakinisDayCloseFigures(orders, now);
   return {
-    closed,
-    grandTotal,
-    byPayment: Object.values(byPayment).filter((row) => row.count > 0),
-    byChannel: channelRows
+    ...figures,
+    byPayment: figures.byPayment.map((row) => ({
+      ...row,
+      label: dakinisRestaurantPaymentLabel(row.id, t)
+    })),
+    byChannel: figures.byChannel.map((row) => ({
+      ...row,
+      label: dakinisRestaurantChannelLabel(row.id, t)
+    }))
   };
 }
