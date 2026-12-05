@@ -67,13 +67,29 @@ export async function dakinisExec(sql) {
 /**
  * @param {(db: import("better-sqlite3").Database | { queryOne: typeof dakinisQueryOne, queryAll: typeof dakinisQueryAll, run: typeof dakinisRun }) => Promise<unknown> | unknown} fn
  */
+function dakinisSqliteTx(db) {
+  return {
+    queryOne: async (sql, params = []) => db.prepare(sql).get(...params),
+    queryAll: async (sql, params = []) => db.prepare(sql).all(...params),
+    run: async (sql, params = []) => db.prepare(sql).run(...params)
+  };
+}
+
 export async function dakinisWithTransaction(fn) {
   if (dakinisIsPostgresDriver()) {
     return dakinisPgTransaction(fn);
   }
   const db = dakinisGetSqliteDb();
-  const wrapped = db.transaction(() => fn(db));
-  return wrapped();
+  const tx = dakinisSqliteTx(db);
+  db.exec("BEGIN");
+  try {
+    const result = await fn(tx);
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 /** @deprecated Usa dakinisQueryOne/All/Run — solo para init SQLite legacy. */
