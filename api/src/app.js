@@ -31,6 +31,7 @@ import {
   dakinisHandlePublicRestaurantAllergiesGet,
   dakinisHandleRestaurantFloorGet,
   dakinisHandleRestaurantFloorPatch,
+  dakinisHandleRestaurantDayPurchasesGet,
   dakinisHandleRestaurantDayWasteGet,
   dakinisHandleRestaurantKitchenGet,
   dakinisHandleRestaurantProductionPost,
@@ -262,6 +263,8 @@ export async function dakinisDispatch(req, rawBody, url) {
   const deliveryTenant = await dakinisHandleHospitalityDeliveryRoute(req, rawBody, path);
   if (deliveryTenant) return deliveryTenant;
 
+  if (path === "/api/tenant/restaurant/day-purchases" && req.method === "GET")
+    return dakinisHandleRestaurantDayPurchasesGet(req);
   if (path === "/api/tenant/restaurant/day-waste" && req.method === "GET")
     return dakinisHandleRestaurantDayWasteGet(req);
   if (path === "/api/tenant/restaurant/kitchen" && req.method === "GET") return dakinisHandleRestaurantKitchenGet(req);
@@ -313,6 +316,8 @@ export async function dakinisDispatch(req, rawBody, url) {
   // Aliases hospitality (mismo dominio)
   if (path.startsWith("/api/tenant/hospitality/")) {
     const hospPath = path.replace("/api/tenant/hospitality/", "/api/tenant/restaurant/");
+    if (hospPath === "/api/tenant/restaurant/day-purchases" && req.method === "GET")
+      return dakinisHandleRestaurantDayPurchasesGet(req);
     if (hospPath === "/api/tenant/restaurant/day-waste" && req.method === "GET")
       return dakinisHandleRestaurantDayWasteGet(req);
     if (hospPath === "/api/tenant/restaurant/kitchen" && req.method === "GET")

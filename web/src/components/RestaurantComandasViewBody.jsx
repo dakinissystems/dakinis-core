@@ -9,7 +9,7 @@ import {
 } from "../utils/restaurantOrderMeta.js";
 import { dakinisReadCashFloat, dakinisReadCashClose, dakinisWriteCashClose } from "../utils/restaurantCashFloat.js";
 import { dakinisTenantJsonFetch } from "../services/api.js";
-import { DAKINIS_RESTAURANT_PAYMENT_IDS, dakinisDayWaste } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import { DAKINIS_RESTAURANT_PAYMENT_IDS, dakinisDayPurchases, dakinisDayWaste } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 
 const STATUS_FLOW = ["nueva", "cocina", "lista", "entregada", "cancelada"];
 
@@ -476,6 +476,7 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
   const apiSessionRef = useRef(apiSession);
   apiSessionRef.current = apiSession;
   const [waste, setWaste] = useState(null);
+  const [purchases, setPurchases] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -501,18 +502,20 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
 
   useEffect(() => {
     let cancelled = false;
-    async function loadWaste() {
+    async function loadDayStock() {
       const sess = apiSessionRef.current;
       if (!sessionToken || !sess?.token) return;
-      try {
-        const json = await dakinisTenantJsonFetch("/api/tenant/restaurant/day-waste", sess, fetchOpts);
-        if (cancelled) return;
-        setWaste(dakinisDayWaste(json?.data?.movements || []));
-      } catch {
-        if (!cancelled) setWaste(dakinisDayWaste([]));
-      }
+      const [wasteResult, purchaseResult] = await Promise.allSettled([
+        dakinisTenantJsonFetch("/api/tenant/restaurant/day-waste", sess, fetchOpts),
+        dakinisTenantJsonFetch("/api/tenant/restaurant/day-purchases", sess, fetchOpts)
+      ]);
+      if (cancelled) return;
+      const wasteRows = wasteResult.status === "fulfilled" ? wasteResult.value?.data?.movements || [] : [];
+      const purchaseRows = purchaseResult.status === "fulfilled" ? purchaseResult.value?.data?.movements || [] : [];
+      setWaste(dakinisDayWaste(wasteRows));
+      setPurchases(dakinisDayPurchases(purchaseRows));
     }
-    loadWaste();
+    loadDayStock();
     return () => {
       cancelled = true;
     };
@@ -576,6 +579,24 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
         </li>
         {waste && waste.lines.length > 0 ? (
           <li>{t("fermina.dayCloseWasteCostNote", "El importe usa el coste medio de ahora, no una foto del momento.")}</li>
+        ) : null}
+        <li>
+          {t("fermina.dayClosePurchases", "Compras de hoy")}:{" "}
+          <strong>
+            {purchases == null
+              ? "—"
+              : purchases.lines.length === 0
+                ? t("fermina.dayClosePurchasesEmpty", "Sin compras")
+                : purchases.lines.map((line) => `${line.qty} ${line.unit} ${line.name}`).join(", ")}
+          </strong>
+          {purchases && purchases.lines.length > 0
+            ? purchases.costEur == null
+              ? ` · ${t("fermina.dayClosePurchasesCostIncomplete", "Importe incompleto: alguna entrada no tiene precio.")}`
+              : ` · ${Number(purchases.costEur).toFixed(2)} €`
+            : ""}
+        </li>
+        {purchases && purchases.lines.length > 0 ? (
+          <li>{t("fermina.dayClosePurchasesCostNote", "El importe es el de la recepción, no el coste medio de ahora.")}</li>
         ) : null}
       </ul>
       <form

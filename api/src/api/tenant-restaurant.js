@@ -537,6 +537,36 @@ export async function dakinisHandleRestaurantDayWasteGet(req) {
   return dakinisJsonSuccess({ movements }, req.dakinisBusiness.type, dakinisMeta(req));
 }
 
+export async function dakinisHandleRestaurantDayPurchasesGet(req) {
+  const gate = dakinisRestaurantOnly(req.dakinisBusiness);
+  if (gate) return gate;
+  const businessId = req.dakinisBusiness.id;
+  let rows = [];
+  try {
+    rows = await dakinisQueryAll(
+      `SELECT m.stock_item_id, m.delta, m.reason, m.reference_id, m.created_at, i.name, i.unit
+         FROM tenant_stock_movements m
+         JOIN tenant_stock_items i ON i.id = m.stock_item_id
+        WHERE m.business_id = ? AND m.reason = 'compra' AND m.delta > 0
+        ORDER BY ${dakinisSqlOrderCreatedAtDesc("m.created_at")}
+        LIMIT 400`,
+      [businessId]
+    );
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+  }
+  const movements = rows.map((row) => ({
+    stockItemId: row.stock_item_id,
+    delta: row.delta,
+    reason: row.reason,
+    referenceId: row.reference_id,
+    createdAt: row.created_at,
+    name: row.name,
+    unit: row.unit
+  }));
+  return dakinisJsonSuccess({ movements }, req.dakinisBusiness.type, dakinisMeta(req));
+}
+
 export async function dakinisHandleRestaurantKitchenGet(req) {
   const gate = dakinisRestaurantOnly(req.dakinisBusiness);
   if (gate) return gate;
