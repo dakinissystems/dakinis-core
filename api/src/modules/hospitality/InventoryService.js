@@ -246,12 +246,12 @@ export async function dakinisApplySaleRestoreForOrder(p) {
     return { skipped: true, reason: "missing_ids" };
   }
 
-  const like = `SaleRestore:${orderId.replace(/[%_]/g, "")}:%`;
+  const like = `SaleRestore:${dakinisLikeLiteral(orderId)}:%`;
   const legacyRef = `SaleRestore:${orderId}`;
   const rows = await dakinisQueryAll(
     `SELECT id, stock_item_id, delta, reason, reference_id
        FROM tenant_stock_movements
-      WHERE business_id = ? AND (reference_id = ? OR reference_id = ? OR reference_id LIKE ?)`,
+      WHERE business_id = ? AND (reference_id = ? OR reference_id = ? OR reference_id LIKE ? ESCAPE '\\')`,
     [businessId, deductRef, legacyRef, like]
   );
   const preview = dakinisPreviewSaleRestore(
@@ -302,6 +302,10 @@ export async function dakinisApplySaleRestoreForOrder(p) {
     }
   });
   return { ok: true, action: "restore", restored };
+}
+
+function dakinisLikeLiteral(value) {
+  return String(value).replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
 let saleDeductRegistered = false;
