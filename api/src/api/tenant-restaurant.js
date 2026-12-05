@@ -30,10 +30,13 @@ import {
   DAKINIS_FERMINA_STOCK_ITEMS,
   DAKINIS_RESTAURANT_DEFAULT_ITEMS,
   DAKINIS_RESTAURANT_DEFAULT_RECIPES,
+  dakinisPutStockUnitCost,
   dakinisRestaurantMaxBatchesPerRecipe,
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantPlanOutputs,
   dakinisRestaurantValidatePlan,
+  dakinisStockUnitCostNumber,
+  dakinisStockUnitCostsFromConfig,
   dakinisShouldAutoSeedKitchenStock,
   dakinisLooksLikeOrphanedZeroDefaultKitchenSeed,
   dakinisLooksLikeOrphanedDefaultKitchenRecipes
@@ -82,7 +85,7 @@ function dakinisNewId(prefix) {
   return `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
 }
 
-function dakinisRowStockItem(r, barcode) {
+function dakinisRowStockItem(r, barcode, unitCost) {
   return {
     id: r.id,
     slug: r.slug,
@@ -91,6 +94,7 @@ function dakinisRowStockItem(r, barcode) {
     quantity: r.quantity,
     minQuantity: r.min_quantity,
     barcode: barcode || undefined,
+    unitCost: unitCost == null ? undefined : unitCost,
     updatedAt: r.updated_at
   };
 }
@@ -424,6 +428,7 @@ export async function dakinisHandleRestaurantKitchenGet(req) {
 
   const config = await dakinisLoadBusinessConfig(businessId);
   const barcodes = dakinisStockBarcodesFromConfig(config);
+  const unitCosts = dakinisStockUnitCostsFromConfig(config);
 
   const items = (
     await dakinisQueryAll(
@@ -431,7 +436,7 @@ export async function dakinisHandleRestaurantKitchenGet(req) {
        FROM tenant_stock_items WHERE business_id = ? ORDER BY name`,
       [businessId]
     )
-  ).map((r) => dakinisRowStockItem(r, barcodes[r.slug]));
+  ).map((r) => dakinisRowStockItem(r, barcodes[r.slug], unitCosts[r.slug]));
 
   // Best-effort: al abrir inventario, alinea Hub Mi día con mínimos reales (idempotente / día).
   void dakinisSyncLowStockToHub(businessId).catch((err) => {
@@ -637,6 +642,45 @@ export async function dakinisHandleRestaurantStockItemsPost(req, rawBody) {
   );
   return dakinisJsonSuccess(
     { item: dakinisRowStockItem(row, savedBarcode) },
+    req.dakinisBusiness.type,
+    dakinisMeta(req)
+  );
+}
+
+export async function dakinisHandleRestaurantStockCostPost(req, rawBody) {
+  const gate = dakinisRestaurantOnly(req.dakinisBusiness);
+  if (gate) return gate;
+  const jwtErr = dakinisRequireTenantJwtAdmin(req);
+  if (jwtErr) return jwtErr;
+
+  const body = dakinisParseJson(rawBody);
+  if (body === null) return dakinisJsonError(400, "INVALID_JSON", "JSON invalido");
+
+  const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+  if (!dakinisIsSafeStockSlug(slug)) {
+    return dakinisJsonError(400, "VALIDATION_ERROR", "Slug invalido");
+  }
+
+  const clearing = body.unitCost == null || body.unitCost === "";
+  const unitCost = clearing ? null : dakinisStockUnitCostNumber(body.unitCost);
+  if (!clearing && unitCost == null) {
+    return dakinisJsonError(400, "VALIDATION_ERROR", "El coste tiene que ser un numero mayor o igual que cero");
+  }
+
+  const businessId = req.dakinisBusiness.id;
+  const row = await dakinisQueryOne(
+    `SELECT id, slug, name, unit, quantity, min_quantity, updated_at
+       FROM tenant_stock_items WHERE business_id = ? AND slug = ?`,
+    [businessId, slug]
+  );
+  if (!row) return dakinisJsonError(404, "NOT_FOUND", "No está ese producto en el inventario");
+
+  const config = await dakinisLoadBusinessConfig(businessId);
+  const costs = dakinisPutStockUnitCost(dakinisStockUnitCostsFromConfig(config), slug, unitCost);
+  await dakinisSaveBusinessConfig(businessId, { ...config, stockUnitCosts: costs });
+
+  return dakinisJsonSuccess(
+    { item: dakinisRowStockItem(row, null, costs[slug]) },
     req.dakinisBusiness.type,
     dakinisMeta(req)
   );

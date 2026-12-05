@@ -391,6 +391,67 @@ export function dakinisRestaurantValidatePlan(plan, recipes, stockBySlug) {
   return { ok: shortages.length === 0, needed, shortages };
 }
 
+const DAKINIS_STOCK_SLUG_RE = /^[a-z0-9-]{1,64}$/;
+
+/** Euros por unidad de stock. 0 es válido. Negativos, NaN y vacíos no. */
+export function dakinisStockUnitCostNumber(value) {
+  if (value == null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) return null;
+  return Math.round(n * 10000) / 10000;
+}
+
+/** `config_json.stockUnitCosts` — sin migración, mismas claves seguras que los códigos de barras. */
+export function dakinisStockUnitCostsFromConfig(config) {
+  const map = config?.stockUnitCosts;
+  if (!map || typeof map !== "object" || Array.isArray(map)) return Object.create(null);
+  const next = new Map();
+  for (const key of Object.keys(map)) {
+    if (!DAKINIS_STOCK_SLUG_RE.test(key)) continue;
+    const n = dakinisStockUnitCostNumber(map[key]);
+    if (n == null) continue;
+    next.set(key, n);
+  }
+  return Object.assign(Object.create(null), Object.fromEntries(next));
+}
+
+export function dakinisPutStockUnitCost(costs, slug, unitCost) {
+  if (!DAKINIS_STOCK_SLUG_RE.test(String(slug || ""))) return costs;
+  const next = new Map(Object.entries(costs || {}));
+  const n = dakinisStockUnitCostNumber(unitCost);
+  if (n == null) next.delete(String(slug));
+  else next.set(String(slug), n);
+  return Object.assign(Object.create(null), Object.fromEntries(next));
+}
+
+/**
+ * Coste de un plan de producción: cantidad de insumo × coste unitario.
+ * Si falta el coste de algún insumo, total es null y `missing` lista esos slugs.
+ */
+export function dakinisRestaurantPlanCost(plan, recipes, unitCostBySlug) {
+  const needed = dakinisRestaurantPlanConsumption(plan, recipes);
+  const lines = [];
+  const missing = [];
+  let total = 0;
+  for (const [slug, qty] of Object.entries(needed)) {
+    const unitCost = dakinisStockUnitCostNumber(unitCostBySlug?.[slug]);
+    if (unitCost == null) {
+      missing.push(slug);
+      lines.push({ itemSlug: slug, quantity: qty, unitCost: null, cost: null });
+      continue;
+    }
+    const cost = Math.round(qty * unitCost * 100) / 100;
+    total += cost;
+    lines.push({ itemSlug: slug, quantity: qty, unitCost, cost });
+  }
+  return {
+    ok: lines.length > 0 && missing.length === 0,
+    total: missing.length || lines.length === 0 ? null : Math.round(total * 100) / 100,
+    missing,
+    lines
+  };
+}
+
 /**
  * Spike inventario inteligente (2026-12-04): enlace menú → receta.
  * Convención: `meta.recipeSlug` en tenant_menu_items (sin migración).
