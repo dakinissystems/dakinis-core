@@ -95,6 +95,9 @@ export default function RestaurantCajaTpvSummary({ dayClose, onJumpCierre, busin
           "restaurant.cajaTpvLead",
           "Ya cobrado hoy (comandas entregadas). No es dinero pendiente de mesas abiertas."
         )}
+        {dayClose.truncated
+          ? ` ${t("fermina.dayCloseTruncated", "El cierre no vio todas las comandas de hoy.")}`
+          : ""}
       </p>
       <ul className="restaurant-caja-tpv__stats">
         <li>

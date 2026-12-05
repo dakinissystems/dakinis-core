@@ -54,6 +54,7 @@ import {
   dakinisHandleRestaurantMenuPatch,
   dakinisHandleRestaurantMenuCsvTemplate,
   dakinisHandleRestaurantMenuCsvImport,
+  dakinisHandleRestaurantDayOrdersGet,
   dakinisHandleRestaurantOrdersList,
   dakinisHandleRestaurantOrdersPatch,
   dakinisHandleRestaurantOrdersPost,
@@ -306,6 +307,8 @@ export async function dakinisDispatch(req, rawBody, url) {
     return dakinisHandleRestaurantMenuCsvTemplate(req);
   if (path === "/api/tenant/restaurant/menu/csv-import" && req.method === "POST")
     return dakinisHandleRestaurantMenuCsvImport(req, rawBody);
+  if (path === "/api/tenant/restaurant/day-orders" && req.method === "GET")
+    return dakinisHandleRestaurantDayOrdersGet(req, url);
   if (path === "/api/tenant/restaurant/orders" && req.method === "GET") return dakinisHandleRestaurantOrdersList(req);
   if (path === "/api/tenant/restaurant/orders" && req.method === "POST")
     return dakinisHandleRestaurantOrdersPost(req, rawBody);
@@ -363,6 +366,8 @@ export async function dakinisDispatch(req, rawBody, url) {
       return dakinisHandleRestaurantMenuCsvTemplate(req);
     if (hospPath === "/api/tenant/restaurant/menu/csv-import" && req.method === "POST")
       return dakinisHandleRestaurantMenuCsvImport(req, rawBody);
+    if (hospPath === "/api/tenant/restaurant/day-orders" && req.method === "GET")
+      return dakinisHandleRestaurantDayOrdersGet(req, url);
     if (hospPath === "/api/tenant/restaurant/orders" && req.method === "GET")
       return dakinisHandleRestaurantOrdersList(req);
     if (hospPath === "/api/tenant/restaurant/orders" && req.method === "POST")

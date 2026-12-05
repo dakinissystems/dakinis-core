@@ -1650,6 +1650,7 @@ export default {
     dayCloseOrdersCol: "Orders",
     dayCloseCashTotal: "Cash register (delivered)",
     dayCloseEmpty: "Mark orders as delivered to include them in the close.",
+    dayCloseTruncated: "The close did not see every order from today.",
     colChannel: "Channel",
     colPayment: "Payment",
     noOpenOrders: "No open orders.",

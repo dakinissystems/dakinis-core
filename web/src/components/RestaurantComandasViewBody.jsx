@@ -557,6 +557,9 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
         <span className="mockup-badge">
           {t("fermina.dayCloseDelivered", "{count} entregadas", { count: dayClose.closed.length })}
         </span>
+        {dayClose.truncated ? (
+          <span className="mockup-badge">{t("fermina.dayCloseTruncated", "El cierre no vio todas las comandas de hoy.")}</span>
+        ) : null}
       </div>
       <p className="lead" style={{ fontSize: "0.9rem", marginTop: 0 }}>
         {t(
