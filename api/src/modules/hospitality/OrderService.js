@@ -8,8 +8,10 @@ import {
 import { dakinisApplyPriceListToLines } from "./PriceListService.js";
 import { dakinisOrderTableMove } from "@dakinis/shared/catalog/restaurant-floor.js";
 import {
+  DAKINIS_DAY_ORDERS_LIMIT,
   dakinisChargeableSubtotal,
   dakinisOrderEditPlan,
+  dakinisOrdersInWindow,
   dakinisSoldOutLineNames
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { dakinisMenuListItems } from "./MenuService.js";
@@ -52,6 +54,18 @@ export async function dakinisOrdersList(businessId) {
     [businessId, ENTITY_ORDER]
   );
   return rows.map(dakinisParsePayload);
+}
+
+/** Cierre del día: más allá de las 80 de la sala. No avisa al Hub. */
+export async function dakinisOrdersForWindow(businessId, fromMs, toMs) {
+  const rows = await dakinisQueryAll(
+    `SELECT id, payload, created_at FROM tenant_records
+     WHERE business_id = ? AND entity = ?
+     ORDER BY created_at DESC LIMIT ?`,
+    [businessId, ENTITY_ORDER, DAKINIS_DAY_ORDERS_LIMIT]
+  );
+  const parsed = rows.map(dakinisParsePayload);
+  return dakinisOrdersInWindow(parsed, fromMs, toMs, parsed.length, DAKINIS_DAY_ORDERS_LIMIT);
 }
 
 /** Same open-order rule as tenant-signals / Panel (DEV-006C). */

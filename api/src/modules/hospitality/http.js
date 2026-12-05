@@ -1,5 +1,9 @@
 import { dakinisIsHospitalityBusiness } from "@dakinis/shared/catalog/hospitality.js";
-import { DAKINIS_FERMINA_HOUSE_SLUG, dakinisMenuPatchIsSoldOutOnly } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import {
+  DAKINIS_FERMINA_HOUSE_SLUG,
+  dakinisDayWindow,
+  dakinisMenuPatchIsSoldOutOnly
+} from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { dakinisQueryOne } from "../../db/query.js";
 import { dakinisJsonError, dakinisJsonSuccess } from "../../api/responses.js";
 import { dakinisRequireTenantJwt, dakinisRequireTenantJwtAdmin } from "../../api/tenant-supply.js";
@@ -11,6 +15,7 @@ import { dakinisMenuListItems, dakinisMenuPatch } from "./MenuService.js";
 import { DAKINIS_MENU_CSV_TEMPLATE, dakinisParseMenuCsv } from "./menu-csv.js";
 import { dakinisFloorGet, dakinisFloorPatch, dakinisFloorUpsertSession } from "./FloorService.js";
 import {
+  dakinisOrdersForWindow,
   dakinisOrdersList,
   dakinisOrdersCreate,
   dakinisOrdersPatch,
@@ -186,6 +191,19 @@ export async function dakinisHandleRestaurantTableSessionPatch(req, tableId, raw
 
   const floor = await dakinisFloorUpsertSession(req.dakinisBusiness.id, decodeURIComponent(tableId), body);
   return dakinisJsonSuccess(floor, req.dakinisBusiness.type, dakinisMeta(req));
+}
+
+export async function dakinisHandleRestaurantDayOrdersGet(req, url) {
+  const gate = dakinisHospitalityOnly(req.dakinisBusiness);
+  if (gate) return gate;
+  const jwtErr = dakinisRequireTenantJwt(req);
+  if (jwtErr) return jwtErr;
+  const window = dakinisDayWindow(url?.searchParams?.get("from"), url?.searchParams?.get("to"));
+  if (window.error) {
+    return dakinisJsonError(400, "VALIDATION_ERROR", "Indica el día del cierre.");
+  }
+  const { orders, truncated } = await dakinisOrdersForWindow(req.dakinisBusiness.id, window.from, window.to);
+  return dakinisJsonSuccess({ orders, truncated }, req.dakinisBusiness.type, dakinisMeta(req));
 }
 
 export async function dakinisHandleRestaurantOrdersList(req) {

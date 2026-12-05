@@ -7,6 +7,7 @@ export {
   dakinisHandleRestaurantMenuPatch,
   dakinisHandleRestaurantMenuCsvTemplate,
   dakinisHandleRestaurantMenuCsvImport,
+  dakinisHandleRestaurantDayOrdersGet,
   dakinisHandleRestaurantOrdersList,
   dakinisHandleRestaurantOrdersPost,
   dakinisHandleRestaurantOrdersPatch,

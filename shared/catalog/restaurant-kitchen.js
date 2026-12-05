@@ -298,6 +298,44 @@ export function dakinisLocalDayKey(now = new Date()) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+/** Medianoche local de ese instante, y la siguiente. Un día de cierre, no un mes. */
+export function dakinisLocalDayBounds(now = new Date()) {
+  const date = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(date.getTime())) return null;
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  return { from: start.toISOString(), to: end.toISOString() };
+}
+
+const DAKINIS_DAY_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/** La ventana del cierre es un día local, con margen de cambio de hora. Más de 48 h no vale. */
+export function dakinisDayWindow(fromRaw, toRaw) {
+  const from = Date.parse(String(fromRaw || ""));
+  const to = Date.parse(String(toRaw || ""));
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return { error: "window" };
+  if (to - from > DAKINIS_DAY_WINDOW_MS) return { error: "window" };
+  return { from, to };
+}
+
+export const DAKINIS_DAY_ORDERS_LIMIT = 2000;
+
+/**
+ * Comandas cuya fecha cae en la ventana. Si el lote leído sigue dentro del día, el cierre está incompleto.
+ */
+export function dakinisOrdersInWindow(orders, fromMs, toMs, fetchedCount = 0, limit = DAKINIS_DAY_ORDERS_LIMIT) {
+  const kept = [];
+  let oldest = Infinity;
+  for (const order of Array.isArray(orders) ? orders : []) {
+    const at = new Date(order?.createdAt || order?.created_at || "").getTime();
+    if (Number.isFinite(at) && at < oldest) oldest = at;
+    if (!Number.isFinite(at) || at < fromMs || at >= toMs) continue;
+    kept.push(order);
+  }
+  const truncated = fetchedCount >= limit && Number.isFinite(oldest) && oldest >= fromMs;
+  return { orders: kept, truncated };
+}
+
 /**
  * Cierre del día de calendario local: comandas entregadas creadas ese día.
  * El margen solo cuadra si cada una tiene foto con foodCostEur y marginEur.

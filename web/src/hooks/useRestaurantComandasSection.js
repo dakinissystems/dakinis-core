@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { DAKINIS_FERMINA_HOUSE_SLUG } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import { DAKINIS_FERMINA_HOUSE_SLUG, dakinisLocalDayBounds } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { useLocale } from "../context/LocaleContext.jsx";
 import {
   dakinisIsRestaurantRateLimited,
@@ -135,6 +135,26 @@ export function useRestaurantComandasSection({
   const apiSessionRef = useRef(apiSession);
   apiSessionRef.current = apiSession;
   const inFlightRef = useRef(false);
+  const [dayOrders, setDayOrders] = useState(null);
+  const [dayOrdersTruncated, setDayOrdersTruncated] = useState(false);
+
+  const fetchDayOrders = useCallback(async (sess) => {
+    const bounds = dakinisLocalDayBounds(new Date());
+    if (!bounds) return null;
+    const query = `?from=${encodeURIComponent(bounds.from)}&to=${encodeURIComponent(bounds.to)}`;
+    try {
+      const res = await dakinisTenantJsonFetch(`/api/tenant/restaurant/day-orders${query}`, sess, fetchOpts);
+      return {
+        orders: Array.isArray(res?.data?.orders) ? res.data.orders : [],
+        truncated: res?.data?.truncated === true
+      };
+    } catch (error) {
+      if (error?.status === 429 || error?.code === "RATE_LIMIT_EXCEEDED") {
+        dakinisMarkRestaurantRateLimited();
+      }
+      return null;
+    }
+  }, [fetchOpts]);
 
   const beginReload = useCallback(() => {
     const sess = apiSessionRef.current;
@@ -170,11 +190,16 @@ export function useRestaurantComandasSection({
     const sess = beginReload();
     if (!sess) return;
     try {
-      const [menuRes, ordersRes, floorState] = await Promise.all([
+      const [menuRes, ordersRes, floorState, day] = await Promise.all([
         dakinisTenantJsonFetch("/api/tenant/restaurant/menu", sess, fetchOpts),
         dakinisTenantJsonFetch("/api/tenant/restaurant/orders", sess, fetchOpts),
-        dakinisFetchRestaurantFloor(sess, fetchOpts)
+        dakinisFetchRestaurantFloor(sess, fetchOpts),
+        fetchDayOrders(sess)
       ]);
+      if (day) {
+        setDayOrders(day.orders);
+        setDayOrdersTruncated(day.truncated);
+      }
       dispatch({
         type: "loaded",
         menu: Array.isArray(menuRes?.data?.menu) ? menuRes.data.menu : [],
@@ -187,17 +212,22 @@ export function useRestaurantComandasSection({
     } catch (e) {
       endReload(e);
     }
-  }, [beginReload, endReload, fetchOpts]);
+  }, [beginReload, endReload, fetchDayOrders, fetchOpts]);
 
   /** Tras mutaciones: no re-pide menú (estable) — corta fan-out que dispara 429. */
   const reloadLive = useCallback(async () => {
     const sess = beginReload();
     if (!sess) return;
     try {
-      const [ordersRes, floorState] = await Promise.all([
+      const [ordersRes, floorState, day] = await Promise.all([
         dakinisTenantJsonFetch("/api/tenant/restaurant/orders", sess, fetchOpts),
-        dakinisFetchRestaurantFloor(sess, fetchOpts)
+        dakinisFetchRestaurantFloor(sess, fetchOpts),
+        fetchDayOrders(sess)
       ]);
+      if (day) {
+        setDayOrders(day.orders);
+        setDayOrdersTruncated(day.truncated);
+      }
       dispatch({
         type: "patch",
         payload: {
@@ -212,7 +242,7 @@ export function useRestaurantComandasSection({
     } catch (e) {
       endReload(e);
     }
-  }, [beginReload, endReload, fetchOpts]);
+  }, [beginReload, endReload, fetchDayOrders, fetchOpts]);
 
   const reloadInvoices = useCallback(async () => {
     const sess = apiSessionRef.current;
@@ -261,10 +291,10 @@ export function useRestaurantComandasSection({
     [cartLines]
   );
 
-  const dayClose = useMemo(
-    () => dakinisRestaurantDayCloseSummary(Array.isArray(orders) ? orders : [], t),
-    [orders, t]
-  );
+  const dayClose = useMemo(() => {
+    const summary = dakinisRestaurantDayCloseSummary(dayOrders ?? (Array.isArray(orders) ? orders : []), t);
+    return { ...summary, truncated: dayOrdersTruncated };
+  }, [dayOrders, dayOrdersTruncated, orders, t]);
 
   const openOrders = useMemo(
     () => (Array.isArray(orders) ? orders : []).filter((o) => o.status !== "entregada" && o.status !== "cancelada"),

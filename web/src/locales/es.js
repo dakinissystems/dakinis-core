@@ -1651,6 +1651,7 @@ export default {
     dayCloseOrdersCol: "Pedidos",
     dayCloseCashTotal: "Caja (entregadas)",
     dayCloseEmpty: "Marca comandas como entregada para verlas en el cierre.",
+    dayCloseTruncated: "El cierre no vio todas las comandas de hoy.",
     colChannel: "Canal",
     colPayment: "Cobro",
     noOpenOrders: "No hay comandas abiertas.",
