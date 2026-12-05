@@ -6,6 +6,7 @@ import {
   dakinisHospitalityEmitAsync
 } from "./events.js";
 import { dakinisApplyPriceListToLines } from "./PriceListService.js";
+import { dakinisOrderTableMove } from "@dakinis/shared/catalog/restaurant-floor.js";
 
 export const ENTITY_ORDER = "restaurant_order";
 export const ENTITY_INVOICE = "restaurant_invoice";
@@ -187,10 +188,30 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
       }
     };
   }
+  const requestedTable = body.table !== undefined ? String(body.table).trim() : null;
+  const changingStatus = Boolean(body.status) && body.status !== prevStatus;
+  let tablePatch = null;
+  if (requestedTable != null && requestedTable !== String(current.table || "").trim() && !changingStatus) {
+    const move = dakinisOrderTableMove(current, requestedTable);
+    if (move.error === "empty") {
+      return { error: { status: 400, code: "VALIDATION_ERROR", message: "Elige una mesa." } };
+    }
+    if (move.error === "closed") {
+      return {
+        error: {
+          status: 409,
+          code: "ORDER_CLOSED",
+          message: "Una comanda entregada no cambia de mesa."
+        }
+      };
+    }
+    if (!move.skipped) tablePatch = move.patch;
+  }
   const next = {
     ...current,
     ...(body.status ? { status: body.status } : {}),
     ...(body.table !== undefined ? { table: String(body.table).trim() } : {}),
+    ...(tablePatch?.customerName && body.customerName === undefined ? { customerName: tablePatch.customerName } : {}),
     ...(body.customerName !== undefined ? { customerName: String(body.customerName).trim() } : {}),
     ...(body.notes !== undefined ? { notes: String(body.notes).trim() } : {}),
     ...(body.payment !== undefined ? { payment: body.payment } : {}),

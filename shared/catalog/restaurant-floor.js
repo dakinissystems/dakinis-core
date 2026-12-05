@@ -18,6 +18,27 @@ export const DAKINIS_RESTAURANT_DEFAULT_FLOOR_TABLES = [
   }))
 ];
 
+const DAKINIS_TABLE_MOVE_CLOSED = new Set(["entregada", "cancelada", "cerrada"]);
+
+/**
+ * Mover una comanda abierta a otra mesa.
+ * Si el nombre del cliente era el de la mesa, viaja con ella. No toca estado, líneas ni cobro.
+ * @param {{ table?: string, customerName?: string, status?: string }} order
+ * @param {string} nextTable
+ */
+export function dakinisOrderTableMove(order, nextTable) {
+  const table = String(nextTable || "").trim();
+  if (!table) return { error: "empty" };
+  const current = String(order?.table || "").trim();
+  if (table === current) return { skipped: true };
+  const status = String(order?.status || "").toLowerCase();
+  if (DAKINIS_TABLE_MOVE_CLOSED.has(status)) return { error: "closed" };
+  const customerName = String(order?.customerName || "").trim();
+  const patch = { table };
+  if (!customerName || customerName === current) patch.customerName = table;
+  return { patch };
+}
+
 export const DAKINIS_RESTAURANT_FLOOR_ZONES = Object.freeze({
   salon: { id: "salon", labelEs: "Salón", labelEn: "Dining room" },
   terraza: { id: "terraza", labelEs: "Terraza", labelEn: "Terrace" },

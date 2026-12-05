@@ -28,6 +28,7 @@ export default function RestaurantMesasPanel({
   onSendKitchen,
   onCloseTable,
   onSettleOpenOrders,
+  onMoveOrders,
   mesaClosePayment,
   onMesaClosePaymentChange,
   openOrders = []
@@ -160,6 +161,7 @@ export default function RestaurantMesasPanel({
           mesaTotal={mesaTotal}
           mesaItemCount={mesaItemCount}
           sentOrders={sentOrdersForTable}
+          otherTables={tables.filter((tbl) => tbl.id !== selectedTableId)}
           menu={menu}
           busy={busy}
           mesaClosePayment={mesaClosePayment}
@@ -169,6 +171,7 @@ export default function RestaurantMesasPanel({
           onCartQtyChange={(menuId, delta) => setTableCartQty(selectedTableId, menuId, delta)}
           onSendKitchen={() => onSendKitchen(selectedTableId, mesaLines, mesaNotes)}
           onPay={handlePay}
+          onMoveOrders={onMoveOrders}
           onClear={() => {
             const next = { ...sessions };
             delete next[selectedTableId];

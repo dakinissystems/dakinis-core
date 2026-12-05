@@ -47,6 +47,7 @@ export function RestaurantComandasMesasView(props) {
     setMesaClosePayment,
     dakinisSubmitTableOrder,
     dakinisSettleTableOpenOrders,
+    dakinisMoveOpenOrders,
     openOrders = []
   } = props;
 
@@ -75,6 +76,7 @@ export function RestaurantComandasMesasView(props) {
         dakinisSubmitTableOrder(tableId, lines, notes, "entregada", payMethod, paymentMeta)
       }
       onSettleOpenOrders={dakinisSettleTableOpenOrders}
+      onMoveOrders={dakinisMoveOpenOrders}
     />
   );
 }

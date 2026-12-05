@@ -462,6 +462,31 @@ export function useRestaurantComandasSection({
     }
   }
 
+  async function dakinisMoveOpenOrders(orders, targetTableId) {
+    const label = dakinisTableLabel(tables, targetTableId);
+    const list = Array.isArray(orders) ? orders.filter((order) => order?.id) : [];
+    if (!label || !list.length) return false;
+    setBusy(true);
+    setError("");
+    try {
+      for (const order of list) {
+        await dakinisTenantJsonFetch(`/api/tenant/restaurant/orders/${encodeURIComponent(order.id)}`, apiSession, {
+          ...fetchOpts,
+          method: "PATCH",
+          body: { table: label }
+        });
+      }
+      setSelectedTableId(targetTableId);
+      await reloadLive();
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("fermina.orderError"));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function dakinisCreateInvoice(fromOrder) {
     setBusy(true);
     setError("");
@@ -533,6 +558,7 @@ export function useRestaurantComandasSection({
       setMesaClosePayment,
       dakinisSubmitTableOrder,
       dakinisSettleTableOpenOrders,
+      dakinisMoveOpenOrders,
       channel,
       setChannel,
       customerName,
