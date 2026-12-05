@@ -514,7 +514,7 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
       <p className="lead" style={{ fontSize: "0.9rem", marginTop: 0 }}>
         {t(
           "fermina.dayCloseLead",
-          "Totales de comandas en estado entregada — para cuadrar caja y plataformas al cerrar."
+          "Comandas entregadas creadas hoy. El margen usa la foto de cada cobro."
         )}
       </p>
       <ul className="kpi-label" style={{ margin: "0 0 1rem", paddingLeft: "1.1rem" }}>
@@ -530,6 +530,15 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
           {t("restaurant.cajaExpectedCash", "Efectivo esperado")}:{" "}
           <strong>{expectedCash != null ? `${expectedCash.toFixed(2)} €` : "—"}</strong>
         </li>
+        {dayClose.closed.length > 0 ? (
+          <li>
+            {t("fermina.dayCloseFood", "Comida")}: <strong>{Number(dayClose.foodCostEur || 0).toFixed(2)} €</strong>
+            {" · "}
+            {dayClose.marginEur == null
+              ? t("fermina.dayCloseMarginIncomplete", "Margen incompleto: alguna comanda no tiene foto de coste.")
+              : `${t("fermina.dayCloseMargin", "Margen")} ${Number(dayClose.marginEur).toFixed(2)} €`}
+          </li>
+        ) : null}
       </ul>
       <form
         className="mockup-form"

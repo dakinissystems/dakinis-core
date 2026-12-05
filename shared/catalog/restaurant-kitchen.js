@@ -290,6 +290,68 @@ export function dakinisNormalizeRestaurantPayment(value) {
   return DAKINIS_RESTAURANT_PAYMENT_IDS.includes(id) ? id : "tarjeta";
 }
 
+export function dakinisLocalDayKey(now = new Date()) {
+  const date = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(date.getTime())) return "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Cierre del día de calendario local: comandas entregadas creadas ese día.
+ * El margen solo cuadra si cada una tiene foto con foodCostEur y marginEur.
+ */
+export function dakinisDayCloseFigures(orders, now = new Date()) {
+  const day = dakinisLocalDayKey(now);
+  const closed = (Array.isArray(orders) ? orders : []).filter((order) => {
+    if (String(order?.status || "").toLowerCase() !== "entregada") return false;
+    const created = new Date(order?.createdAt || order?.created_at || "");
+    return !Number.isNaN(created.getTime()) && dakinisLocalDayKey(created) === day;
+  });
+  let grandTotal = 0;
+  let foodCostEur = 0;
+  let marginEur = 0;
+  let marginComplete = closed.length > 0;
+  const byPayment = new Map();
+  const byChannel = new Map();
+  for (const order of closed) {
+    const total = Number(order.total) || 0;
+    grandTotal += total;
+    const pay = dakinisNormalizeRestaurantPayment(order.paymentMethod || order.payment?.method);
+    const channel = dakinisNormalizeRestaurantChannel(order.channel);
+    const payRow = byPayment.get(pay) || { id: pay, total: 0, count: 0 };
+    payRow.total += total;
+    payRow.count += 1;
+    byPayment.set(pay, payRow);
+    const channelRow = byChannel.get(channel) || { id: channel, total: 0, count: 0 };
+    channelRow.total += total;
+    channelRow.count += 1;
+    byChannel.set(channel, channelRow);
+    const food = order.costSnapshot?.foodCostEur;
+    const margin = order.costSnapshot?.marginEur;
+    const foodOk = typeof food === "number" && Number.isFinite(food);
+    const marginOk = typeof margin === "number" && Number.isFinite(margin);
+    if (!foodOk || !marginOk) {
+      marginComplete = false;
+      if (foodOk) foodCostEur += food;
+    } else {
+      foodCostEur += food;
+      marginEur += margin;
+    }
+  }
+  const round = (value) => Math.round(value * 100) / 100;
+  return {
+    day,
+    closed,
+    grandTotal: round(grandTotal),
+    foodCostEur: round(foodCostEur),
+    marginEur: marginComplete ? round(marginEur) : null,
+    byPayment: [...byPayment.values()].map((row) => ({ ...row, total: round(row.total) })),
+    byChannel: [...byChannel.values()].map((row) => ({ ...row, total: round(row.total) }))
+  };
+}
+
 /** Filas de carta para cartel QR (categoría Entrante → rejilla pública). */
 export const DAKINIS_FERMINA_DISH_ALLERGEN_ROWS = [
   {
