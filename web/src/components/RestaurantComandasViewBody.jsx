@@ -48,6 +48,7 @@ export function RestaurantComandasMesasView(props) {
     dakinisSubmitTableOrder,
     dakinisSettleTableOpenOrders,
     dakinisMoveOpenOrders,
+    dakinisSetDishSoldOut,
     openOrders = []
   } = props;
 
@@ -77,6 +78,7 @@ export function RestaurantComandasMesasView(props) {
       }
       onSettleOpenOrders={dakinisSettleTableOpenOrders}
       onMoveOrders={dakinisMoveOpenOrders}
+      onSoldOut={dakinisSetDishSoldOut}
     />
   );
 }
@@ -139,6 +141,8 @@ export function RestaurantComandasPedidoView({
   cart,
   cartLines,
   dakinisCartQty,
+  dakinisSetDishSoldOut,
+  busy,
   cartTotal,
   cartItemCount,
   dakinisEmptyCart,
@@ -188,11 +192,20 @@ export function RestaurantComandasPedidoView({
             <div>
               <strong style={{ display: "block" }}>{item.nameEs || item.name}</strong>
               <span className="kpi-label" style={{ display: "block", marginTop: "0.15rem" }}>
-                {item.priceEur?.toFixed(2)} €
+                {item.soldOut ? t("restaurant.soldOut") : `${item.priceEur?.toFixed(2)} €`}
                 {item.portionQty
                   ? ` · ${t("fermina.portionHint", { qty: item.portionQty, pack: item.packSize })}`
                   : ""}
               </span>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ marginTop: "0.35rem" }}
+                disabled={busy}
+                onClick={() => dakinisSetDishSoldOut?.(item.id, !item.soldOut)}
+              >
+                {item.soldOut ? t("restaurant.soldOutClear") : t("restaurant.soldOutMark")}
+              </button>
             </div>
             <div className="fermina-menu-item__qty">
               <button
@@ -204,7 +217,7 @@ export function RestaurantComandasPedidoView({
                 −
               </button>
               <span>{cart[item.id] || 0}</span>
-              <button type="button" className="btn btn-outline" onClick={() => dakinisCartQty(item.id, 1)}>
+              <button type="button" className="btn btn-outline" disabled={item.soldOut} onClick={() => dakinisCartQty(item.id, 1)}>
                 +
               </button>
             </div>

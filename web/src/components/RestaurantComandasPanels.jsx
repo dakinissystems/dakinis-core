@@ -50,6 +50,7 @@ export default function RestaurantComandasPanels({ ctx }) {
     dakinisSubmitTableOrder,
     dakinisSettleTableOpenOrders,
     dakinisMoveOpenOrders,
+    dakinisSetDishSoldOut,
     channel,
     setChannel,
     customerName,
@@ -164,6 +165,7 @@ export default function RestaurantComandasPanels({ ctx }) {
             dakinisSubmitTableOrder={dakinisSubmitTableOrder}
             dakinisSettleTableOpenOrders={dakinisSettleTableOpenOrders}
             dakinisMoveOpenOrders={dakinisMoveOpenOrders}
+            dakinisSetDishSoldOut={dakinisSetDishSoldOut}
             openOrders={openOrders}
           />
         ) : null}
@@ -187,6 +189,8 @@ export default function RestaurantComandasPanels({ ctx }) {
             cart={cart}
             cartLines={cartLines}
             dakinisCartQty={dakinisCartQty}
+            dakinisSetDishSoldOut={dakinisSetDishSoldOut}
+            busy={busy}
             cartTotal={cartTotal}
             cartItemCount={cartItemCount}
             dakinisEmptyCart={dakinisEmptyCart}

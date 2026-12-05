@@ -1,5 +1,5 @@
 import { dakinisIsHospitalityBusiness } from "@dakinis/shared/catalog/hospitality.js";
-import { DAKINIS_FERMINA_HOUSE_SLUG } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import { DAKINIS_FERMINA_HOUSE_SLUG, dakinisMenuPatchIsSoldOutOnly } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { dakinisQueryOne } from "../../db/query.js";
 import { dakinisJsonError, dakinisJsonSuccess } from "../../api/responses.js";
 import { dakinisRequireTenantJwt, dakinisRequireTenantJwtAdmin } from "../../api/tenant-supply.js";
@@ -74,11 +74,12 @@ export async function dakinisHandleRestaurantMenuGet(req) {
 export async function dakinisHandleRestaurantMenuPatch(req, rawBody) {
   const gate = dakinisHospitalityOnly(req.dakinisBusiness);
   if (gate) return gate;
-  const jwtErr = dakinisRequireTenantJwtAdmin(req);
-  if (jwtErr) return jwtErr;
 
   const body = dakinisParseJson(rawBody);
   if (body === null) return dakinisJsonError(400, "INVALID_JSON", "JSON invalido");
+
+  const jwtErr = dakinisMenuPatchIsSoldOutOnly(body) ? dakinisRequireTenantJwt(req) : dakinisRequireTenantJwtAdmin(req);
+  if (jwtErr) return jwtErr;
 
   const result = await dakinisMenuPatch(req.dakinisBusiness.id, body);
   if (result.error) {

@@ -5,6 +5,7 @@ import { dakinisSlugFromName } from "@dakinis/shared/catalog/stock-barcodes.js";
 import {
   dakinisDishFoodCostFields,
   dakinisMenuMetaRecipeSlug,
+  dakinisMenuIsSoldOut,
   dakinisStockUnitCostsFromConfig
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { DAKINIS_HOSPITALITY_EVENTS, dakinisHospitalityEmit } from "./events.js";
@@ -93,6 +94,10 @@ function dakinisMenuMetaJsonFromInput(raw = {}, existingMetaJson = "{}") {
     const slug = String(raw.meta.recipeSlug || "").trim();
     if (slug) meta.recipeSlug = slug;
     else delete meta.recipeSlug;
+  }
+  if (raw?.soldOut !== undefined) {
+    if (raw.soldOut === true) meta.soldOut = true;
+    else delete meta.soldOut;
   }
   return JSON.stringify(meta);
 }
@@ -253,6 +258,7 @@ export async function dakinisMenuListItems(businessId) {
       }
       const recipeSlug = dakinisMenuMetaRecipeSlug(meta);
       if (recipeSlug) item.recipeSlug = recipeSlug;
+      if (dakinisMenuIsSoldOut(meta)) item.soldOut = true;
       return item;
     });
     return dakinisAnnotateMenuFoodCost(businessId, items);
@@ -303,6 +309,10 @@ async function dakinisMenuPatchConfig(businessId, body) {
       const slug = String(patch.recipeSlug ?? patch.meta?.recipeSlug ?? "").trim();
       if (slug) row.recipeSlug = slug;
       else delete row.recipeSlug;
+    }
+    if (patch.soldOut !== undefined) {
+      if (patch.soldOut === true) row.soldOut = true;
+      else delete row.soldOut;
     }
   }
 
@@ -389,6 +399,20 @@ export async function dakinisMenuPatch(businessId, body) {
       const slug = String(patch.recipeSlug ?? patch.meta?.recipeSlug ?? "").trim();
       if (slug) byId.get(id).recipeSlug = slug;
       else delete byId.get(id).recipeSlug;
+    }
+    if (patch.soldOut !== undefined) {
+      const existing = await dakinisQueryOne(
+        `SELECT meta_json FROM tenant_menu_items WHERE business_id = ? AND id = ?`,
+        [businessId, id]
+      );
+      const metaJson = dakinisMenuMetaJsonFromInput(patch, existing?.meta_json || "{}");
+      await dakinisRun(`UPDATE tenant_menu_items SET meta_json = ? WHERE business_id = ? AND id = ?`, [
+        metaJson,
+        businessId,
+        id
+      ]);
+      if (patch.soldOut === true) byId.get(id).soldOut = true;
+      else delete byId.get(id).soldOut;
     }
   }
 

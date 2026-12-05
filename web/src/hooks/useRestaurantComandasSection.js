@@ -378,6 +378,7 @@ export function useRestaurantComandasSection({
   }
 
   function dakinisCartQty(menuId, delta) {
+    if (delta > 0 && menu.some((item) => item.id === menuId && item.soldOut)) return;
     setCart((prev) => {
       const next = { ...prev };
       const cur = next[menuId] || 0;
@@ -457,6 +458,26 @@ export function useRestaurantComandasSection({
       await reloadLive();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("fermina.orderError"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function dakinisSetDishSoldOut(menuId, soldOut) {
+    if (!menuId || !apiSession?.token) return false;
+    setBusy(true);
+    setError("");
+    try {
+      await dakinisTenantJsonFetch("/api/tenant/restaurant/menu", apiSession, {
+        ...fetchOpts,
+        method: "PATCH",
+        body: { items: [{ id: menuId, soldOut: Boolean(soldOut) }] }
+      });
+      await reload();
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("fermina.orderError"));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -559,6 +580,7 @@ export function useRestaurantComandasSection({
       dakinisSubmitTableOrder,
       dakinisSettleTableOpenOrders,
       dakinisMoveOpenOrders,
+      dakinisSetDishSoldOut,
       channel,
       setChannel,
       customerName,
