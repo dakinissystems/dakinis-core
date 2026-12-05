@@ -487,7 +487,12 @@ async function dakinisLoadInventoryIntegrity(businessId, items, recipes, unitCos
     } catch {
       meta = {};
     }
-    return { id: row.id, name: row.name, recipeSlug: dakinisMenuMetaRecipeSlug(meta) || "" };
+    return {
+      id: row.id,
+      name: row.name,
+      recipeSlug: dakinisMenuMetaRecipeSlug(meta) || "",
+      yieldAck: meta.yieldAck === true
+    };
   });
   return dakinisInventoryIntegrity({
     menuItems,
