@@ -403,6 +403,53 @@ export function dakinisDayWaste(movements, now = new Date()) {
   };
 }
 
+/**
+ * Compras del día de calendario local. Solo reason `compra`.
+ * El importe sale del precio guardado en la recepción, no del coste medio de ahora.
+ * Una entrada sin ese precio cuenta en cantidad y deja el importe del día en blanco.
+ */
+export function dakinisDayPurchases(movements, now = new Date()) {
+  const day = dakinisLocalDayKey(now);
+  const byId = new Map();
+  for (const row of Array.isArray(movements) ? movements : []) {
+    if (String(row?.reason || "") !== "compra") continue;
+    const delta = Number(row?.delta);
+    if (!Number.isFinite(delta) || delta <= 0) continue;
+    const at = dakinisParseTimestamp(row?.createdAt);
+    if (!Number.isFinite(at) || dakinisLocalDayKey(new Date(at)) !== day) continue;
+    const id = String(row?.stockItemId || "").trim();
+    if (!id) continue;
+    const receipt = dakinisParseReceiptReference(row?.referenceId);
+    const lineCost = receipt ? Math.round(receipt.unitCost * delta * 100) / 100 : null;
+    const current = byId.get(id) || {
+      stockItemId: id,
+      name: String(row?.name || id),
+      unit: String(row?.unit || ""),
+      qty: 0,
+      costEur: 0,
+      costKnown: true
+    };
+    current.qty += delta;
+    if (lineCost == null) current.costKnown = false;
+    else current.costEur += lineCost;
+    byId.set(id, current);
+  }
+  const lines = [...byId.values()].map((line) => ({
+    stockItemId: line.stockItemId,
+    name: line.name,
+    unit: line.unit,
+    qty: dakinisRoundQty(line.qty),
+    costEur: line.costKnown ? Math.round(line.costEur * 100) / 100 : null
+  }));
+  const costComplete = lines.every((line) => line.costEur != null);
+  const known = lines.reduce((sum, line) => sum + (line.costEur || 0), 0);
+  return {
+    day,
+    lines,
+    costEur: costComplete ? Math.round(known * 100) / 100 : null
+  };
+}
+
 /** Filas de carta para cartel QR (categoría Entrante → rejilla pública). */
 export const DAKINIS_FERMINA_DISH_ALLERGEN_ROWS = [
   {
