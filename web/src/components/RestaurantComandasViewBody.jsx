@@ -21,14 +21,34 @@ import {
 
 const STATUS_FLOW = ["nueva", "cocina", "lista", "entregada", "cancelada"];
 
+function dakinisOrderSnapshotGapText(snapshot, t) {
+  const reasons = new Set();
+  for (const gap of snapshot.gaps || []) {
+    if (gap?.reason === "unmapped" || gap?.reason === "unknown_recipe") reasons.add(gap.reason);
+  }
+  if (Array.isArray(snapshot.missing) && snapshot.missing.length) reasons.add("missing_cost");
+  const labels = [];
+  if (reasons.has("unknown_recipe")) labels.push(t("fermina.orderCostGapRecipe"));
+  if (reasons.has("missing_cost")) labels.push(t("fermina.orderCostGapIngredient"));
+  if (reasons.has("unmapped")) labels.push(t("fermina.orderCostGapUnmapped"));
+  return labels.join(" · ");
+}
+
 function dakinisOrderSnapshotText(snapshot, t) {
   if (!snapshot || typeof snapshot !== "object") return null;
-  const cost = Number(snapshot.foodCostEur);
-  const margin = Number(snapshot.marginEur);
-  if (Number.isFinite(cost) && Number.isFinite(margin)) {
-    return t("fermina.orderCostSnapshot", { cost: cost.toFixed(2), margin: margin.toFixed(2) });
+  const costOk = typeof snapshot.foodCostEur === "number" && Number.isFinite(snapshot.foodCostEur);
+  const marginOk = typeof snapshot.marginEur === "number" && Number.isFinite(snapshot.marginEur);
+  if (costOk && marginOk) {
+    return t("fermina.orderCostSnapshot", {
+      cost: snapshot.foodCostEur.toFixed(2),
+      margin: snapshot.marginEur.toFixed(2)
+    });
   }
-  return t("fermina.orderCostOpen");
+  const why = dakinisOrderSnapshotGapText(snapshot, t);
+  const base = costOk
+    ? t("fermina.orderCostKnownOpen", { cost: snapshot.foodCostEur.toFixed(2) })
+    : t("fermina.orderCostOpen");
+  return why ? `${base} · ${why}` : base;
 }
 
 function dakinisDayProductionLine(line, t) {

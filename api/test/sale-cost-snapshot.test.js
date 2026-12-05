@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
-import { dakinisSaleCostSnapshot } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import { dakinisSaleCostGaps, dakinisSaleCostSnapshot } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 
 process.env.DB_DRIVER = "sqlite";
 
@@ -73,6 +73,42 @@ test("a missing ingredient or an unmapped line leaves the margin open", () => {
   });
   assert.equal(partial.foodCostEur, 1.65);
   assert.equal(partial.marginEur, null);
+});
+
+test("a mixed order records each gap and does not close the margin", () => {
+  const open = dakinisSaleCostSnapshot({
+    at: "2026-12-05T18:00:00.000Z",
+    plan: [{ recipeSlug: "choripan-unidad", batches: 1 }],
+    recipes,
+    unitCostBySlug: { pan: 0.4, chorizo: 1.25 },
+    priceEur: 14,
+    gaps: dakinisSaleCostGaps({
+      unresolved: [{ menuId: "dish_agua", qty: 1 }],
+      skipped: [
+        { menuId: "dish_extra", qty: 1, reason: "unknown_recipe:gone" },
+        { menuId: "dish_burnt", qty: 1, reason: "prep_error" }
+      ]
+    })
+  });
+  assert.equal(open.foodCostEur, 1.65);
+  assert.equal(open.marginEur, null);
+  assert.deepEqual(open.gaps, [
+    { reason: "unmapped", menuId: "dish_agua", qty: 1 },
+    { reason: "unknown_recipe", menuId: "dish_extra", qty: 1, recipeSlug: "gone" }
+  ]);
+
+  const missing = dakinisSaleCostSnapshot({
+    at: "2026-12-05T18:00:00.000Z",
+    plan: [{ recipeSlug: "choripan-unidad", batches: 1 }],
+    recipes,
+    unitCostBySlug: { pan: 0.4 },
+    priceEur: 14,
+    gaps: open.gaps
+  });
+  assert.equal(missing.foodCostEur, null);
+  assert.equal(missing.marginEur, null);
+  assert.deepEqual(missing.missing, ["chorizo"]);
+  assert.equal(missing.lines.find((line) => line.slug === "pan").cost, 0.4);
 });
 
 async function dakinisWithTempDb(fn) {
@@ -145,5 +181,22 @@ test("the first deduct stores the snapshot and a later cost change does not rewr
     await dakinisApplySaleRestoreForOrder({ businessId: "biz_t", orderId: "ord_1", from: "nueva" });
     assert.equal(dakinisOrderSnapshot(db).marginEur, 6.7);
     assert.equal(db.prepare(`SELECT quantity FROM tenant_stock_items WHERE id = 'stk_pan'`).get().quantity, 99);
+  });
+});
+
+test("an unmapped line keeps the known food cost and leaves the stored margin open", async () => {
+  await dakinisWithTempDb(async (db) => {
+    const payload = JSON.parse(db.prepare(`SELECT payload FROM tenant_records WHERE id = 'ord_1'`).get().payload);
+    payload.lines.push({ menuId: "dish_agua", name: "Agua", qty: 1, unitPrice: 2 });
+    payload.total = 12;
+    db.prepare(`UPDATE tenant_records SET payload = ? WHERE id = 'ord_1'`).run(JSON.stringify(payload));
+    const { dakinisApplySaleDeductForOrder } = await import("../src/modules/hospitality/InventoryService.js");
+    const first = await dakinisApplySaleDeductForOrder({ businessId: "biz_t", orderId: "ord_1" });
+    assert.equal(first.ok, true);
+    assert.equal(first.costSnapshot.foodCostEur, 3.3);
+    assert.equal(first.costSnapshot.marginEur, null);
+    assert.deepEqual(first.costSnapshot.gaps, [{ reason: "unmapped", menuId: "dish_agua", qty: 1 }]);
+    assert.equal(db.prepare(`SELECT quantity FROM tenant_stock_items WHERE id = 'stk_pan'`).get().quantity, 97);
+    assert.equal(dakinisOrderSnapshot(db).marginEur, null);
   });
 });
