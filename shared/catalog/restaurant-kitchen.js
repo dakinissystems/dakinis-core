@@ -629,36 +629,76 @@ export function dakinisSaleRestoreReferenceId(orderId) {
   return id ? `SaleRestore:${id}` : null;
 }
 
+/** Una restauración por movimiento de origen. Un reintento completa las que faltan. */
+export function dakinisSaleRestoreLineReferenceId(orderId, movementId) {
+  const order = String(orderId || "").trim();
+  const movement = String(movementId || "").trim();
+  if (!order || !movement) return null;
+  return `SaleRestore:${order}:${movement}`;
+}
+
+const DAKINIS_KITCHEN_REACHED = new Set(["cocina", "lista", "entregada"]);
+
+export function dakinisOrderReachedKitchen(status) {
+  return DAKINIS_KITCHEN_REACHED.has(String(status || "").trim().toLowerCase());
+}
+
 /**
- * Revierte un descuento de venta ya aplicado. Una sola vez.
- * No distingue anulación parcial ni reembolso de caja.
- * Volver a cobrar el mismo pedido no descuenta otra vez: SaleDeduct sigue presente.
+ * Anulación de un pedido ya descontado.
+ * Antes de cocina: restaura cada línea que aún no tiene SaleRestore:{order}:{movementId}.
+ * Desde cocina, lista o entregada: reclasifica la venta como merma y no mueve el stock.
  * @param {string} orderId
- * @param {Array<{ stockItemId?: string, delta?: number, referenceId?: string }>} movements
+ * @param {Array<{ id?: string, stockItemId?: string, delta?: number, reason?: string, referenceId?: string }>} movements
+ * @param {{ kitchenReached?: boolean }} [opts]
  */
-export function dakinisPreviewSaleRestore(orderId, movements) {
+export function dakinisPreviewSaleRestore(orderId, movements, opts = {}) {
   const deductRef = dakinisSaleDeductReferenceId(orderId);
-  const restoreRef = dakinisSaleRestoreReferenceId(orderId);
-  if (!deductRef || !restoreRef) return { skipped: true, reason: "missing_ids" };
+  if (!deductRef) return { skipped: true, reason: "missing_ids" };
   const rows = Array.isArray(movements) ? movements : [];
-  if (rows.some((row) => row?.referenceId === restoreRef)) {
-    return { skipped: true, reason: "already_restored", referenceId: restoreRef };
+  const legacyRef = dakinisSaleRestoreReferenceId(orderId);
+  if (legacyRef && rows.some((row) => row?.referenceId === legacyRef)) {
+    return { skipped: true, reason: "already_restored", referenceId: legacyRef };
   }
-  const lines = [];
-  for (const row of rows) {
-    if (row?.referenceId !== deductRef) continue;
+  const deducted = rows.filter((row) => {
+    if (row?.referenceId !== deductRef) return false;
     const delta = Number(row.delta);
-    const stockItemId = String(row.stockItemId || "");
-    if (!stockItemId || !Number.isFinite(delta) || delta >= 0) continue;
-    lines.push({ stockItemId, quantity: Math.abs(delta) });
+    return row.id && Number.isFinite(delta) && delta < 0;
+  });
+  if (!deducted.length) return { skipped: true, reason: "nothing_to_restore" };
+
+  if (opts.kitchenReached) {
+    const lines = deducted
+      .filter((row) => String(row.reason || "") !== "merma")
+      .map((row) => ({ movementId: String(row.id) }));
+    if (!lines.length) return { skipped: true, reason: "already_reclassified" };
+    return { ok: true, action: "reclassify", lines };
   }
-  if (!lines.length) return { skipped: true, reason: "nothing_to_restore", referenceId: restoreRef };
-  return { ok: true, referenceId: restoreRef, lines };
+
+  const restored = new Set(
+    rows
+      .map((row) => String(row?.referenceId || ""))
+      .filter((ref) => ref.startsWith(`SaleRestore:${String(orderId).trim()}:`))
+  );
+  const lines = [];
+  for (const row of deducted) {
+    const referenceId = dakinisSaleRestoreLineReferenceId(orderId, row.id);
+    if (!referenceId || restored.has(referenceId)) continue;
+    lines.push({
+      movementId: String(row.id),
+      stockItemId: String(row.stockItemId || ""),
+      quantity: Math.abs(Number(row.delta)),
+      referenceId
+    });
+  }
+  const pending = lines.filter((line) => line.stockItemId);
+  if (!pending.length) return { skipped: true, reason: "already_restored" };
+  return { ok: true, action: "restore", lines: pending };
 }
 
 /**
  * Avisos de carta, coste y stock sin escribir nada.
- * Un stock a 0 con movimientos es un conteo. Sin movimientos, no está configurado.
+ * Un cero sin movimientos es «sin evidencia de inicialización», no un veredicto.
+ * outputQuantity > 1 es una advertencia: puede ser un lote que se vende entero.
  */
 export function dakinisInventoryIntegrity({ menuItems, recipes, stockItems, unitCostBySlug }) {
   const issues = [];
@@ -668,19 +708,21 @@ export function dakinisInventoryIntegrity({ menuItems, recipes, stockItems, unit
     const name = dish?.name || dish?.id || "Plato";
     const slug = typeof dish?.recipeSlug === "string" ? dish.recipeSlug.trim() : "";
     if (!slug) {
-      issues.push({ code: "dish_without_recipe", name });
+      issues.push({ code: "dish_without_recipe", severity: "medium", name, menuId: dish.id || "" });
       continue;
     }
     const recipe = recipeBySlug.get(slug);
     if (!recipe) {
-      issues.push({ code: "unknown_recipe", name, recipeSlug: slug });
+      issues.push({ code: "unknown_recipe", severity: "high", name, recipeSlug: slug, menuId: dish.id || "" });
       continue;
     }
     const output = Number(recipe.outputQuantity);
     if (Number.isFinite(output) && output > 1) {
       issues.push({
-        code: "batch_sold_as_plate",
+        code: "yield_check",
+        severity: "warning",
         name,
+        menuId: dish.id || "",
         recipeName: recipe.name || slug,
         outputQuantity: output,
         outputUnit: recipe.outputUnit || ""
@@ -693,6 +735,7 @@ export function dakinisInventoryIntegrity({ menuItems, recipes, stockItems, unit
       costSeen.add(`${slug}:${itemSlug}`);
       issues.push({
         code: "ingredient_without_cost",
+        severity: "medium",
         name,
         itemName: line.name || itemSlug,
         itemSlug
@@ -703,7 +746,12 @@ export function dakinisInventoryIntegrity({ menuItems, recipes, stockItems, unit
     const qty = Number(item?.quantity);
     const movements = Number(item?.movementCount);
     if (qty === 0 && movements === 0) {
-      issues.push({ code: "stock_not_initialized", name: item.name || item.slug || "Insumo" });
+      issues.push({
+        code: "stock_not_initialized",
+        severity: "low",
+        name: item.name || item.slug || "Insumo",
+        slug: item.slug || ""
+      });
     }
   }
   return { ok: issues.length === 0, issues };

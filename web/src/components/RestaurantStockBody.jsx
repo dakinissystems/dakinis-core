@@ -436,7 +436,7 @@ export function RestaurantStockInventoryGrid({
             </thead>
             <tbody>
               {kitchen.items.map((item) => (
-                <tr key={item.id}>
+                <tr key={item.id} id={item.slug ? `stock-${item.slug}` : undefined}>
                   <td data-label={t("kitchen.ingredient")}>{item.name}</td>
                   <td data-label={t("kitchen.scanCodeCol")} className="kpi-label">
                     {item.barcode || dakinisStockDemoBarcode(item.slug)}
@@ -568,7 +568,7 @@ export function RestaurantStockInventoryGrid({
 function dakinisIntegrityLine(t, issue) {
   if (issue.code === "dish_without_recipe") return t("kitchen.integrityDish", { name: issue.name });
   if (issue.code === "unknown_recipe") return t("kitchen.integrityUnknown", { name: issue.name });
-  if (issue.code === "batch_sold_as_plate") {
+  if (issue.code === "yield_check" || issue.code === "batch_sold_as_plate") {
     return t("kitchen.integrityBatch", {
       name: issue.name,
       recipe: issue.recipeName,
@@ -582,6 +582,19 @@ function dakinisIntegrityLine(t, issue) {
   return issue.code;
 }
 
+function dakinisIntegrityHref(issue) {
+  if (issue.code === "stock_not_initialized" && issue.slug) return `#stock-${issue.slug}`;
+  if (issue.code === "ingredient_without_cost" && issue.itemSlug) return `#stock-${issue.itemSlug}`;
+  return "/sistema/restaurante?task=config&sub=carta";
+}
+
+function dakinisIntegritySeverity(t, severity) {
+  if (severity === "high") return t("kitchen.integrityHigh");
+  if (severity === "low") return t("kitchen.integrityLow");
+  if (severity === "warning") return t("kitchen.integrityWarning");
+  return t("kitchen.integrityMedium");
+}
+
 function InventoryIntegrity({ t, integrity }) {
   if (!integrity) return null;
   const issues = Array.isArray(integrity.issues) ? integrity.issues : [];
@@ -593,7 +606,10 @@ function InventoryIntegrity({ t, integrity }) {
       <p className="kpi-label">{t("kitchen.integrityTitle")}</p>
       <ul className="kpi-label">
         {issues.map((issue, index) => (
-          <li key={`${issue.code}-${issue.name}-${index}`}>{dakinisIntegrityLine(t, issue)}</li>
+          <li key={`${issue.code}-${issue.name}-${index}`}>
+            {issue.severity ? `${dakinisIntegritySeverity(t, issue.severity)} · ` : ""}
+            <a href={dakinisIntegrityHref(issue)}>{dakinisIntegrityLine(t, issue)}</a>
+          </li>
         ))}
       </ul>
     </div>
