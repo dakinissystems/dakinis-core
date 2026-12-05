@@ -30,7 +30,11 @@ import {
   DAKINIS_FERMINA_STOCK_ITEMS,
   DAKINIS_RESTAURANT_DEFAULT_ITEMS,
   DAKINIS_RESTAURANT_DEFAULT_RECIPES,
+  DAKINIS_DAY_STOCK_LIMIT,
+  DAKINIS_MOVEMENT_HINT_LIMIT,
+  DAKINIS_REORDER_WINDOW_DAYS,
   dakinisCashDateKey,
+  dakinisFetchTruncated,
   dakinisPutStockUnitCost,
   dakinisReorderFromMovements,
   dakinisStockMoveReason,
@@ -430,7 +434,7 @@ async function dakinisEnsureRestaurantKitchenSeedAsync(businessId) {
 }
 
 async function dakinisAttachReorderHints(businessId, items) {
-  if (!items.length) return;
+  if (!items.length) return false;
   let rows = [];
   try {
     rows = await dakinisQueryAll(
@@ -438,12 +442,12 @@ async function dakinisAttachReorderHints(businessId, items) {
          FROM tenant_stock_movements
         WHERE business_id = ? AND reason IN ('venta', 'merma') AND delta < 0
         ORDER BY created_at DESC
-        LIMIT 1000`,
-      [businessId]
+        LIMIT ?`,
+      [businessId, DAKINIS_MOVEMENT_HINT_LIMIT]
     );
   } catch (err) {
     if (!dakinisIsMissingRelation(err)) throw err;
-    return;
+    return false;
   }
   const mapped = rows.map((row) => ({
     stockItemId: row.stock_item_id,
@@ -457,6 +461,8 @@ async function dakinisAttachReorderHints(businessId, items) {
     if (hints[item.id]) item.reorder = hints[item.id];
     if (waste[item.id]) item.waste = waste[item.id];
   }
+  const since = Date.now() - DAKINIS_REORDER_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  return dakinisFetchTruncated(mapped, since, DAKINIS_MOVEMENT_HINT_LIMIT);
 }
 
 async function dakinisLoadInventoryIntegrity(businessId, items, recipes, unitCosts) {
@@ -523,8 +529,8 @@ export async function dakinisHandleRestaurantDayWasteGet(req) {
          JOIN tenant_stock_items i ON i.id = m.stock_item_id
         WHERE m.business_id = ? AND m.reason = 'merma' AND m.delta < 0
         ORDER BY ${dakinisSqlOrderCreatedAtDesc("m.created_at")}
-        LIMIT 400`,
-      [businessId]
+        LIMIT ?`,
+      [businessId, DAKINIS_DAY_STOCK_LIMIT]
     );
   } catch (err) {
     if (!dakinisIsMissingRelation(err)) throw err;
@@ -541,7 +547,11 @@ export async function dakinisHandleRestaurantDayWasteGet(req) {
       unitCost
     };
   });
-  return dakinisJsonSuccess({ movements }, req.dakinisBusiness.type, dakinisMeta(req));
+  return dakinisJsonSuccess(
+    { movements, limit: DAKINIS_DAY_STOCK_LIMIT },
+    req.dakinisBusiness.type,
+    dakinisMeta(req)
+  );
 }
 
 export async function dakinisHandleRestaurantDayPurchasesGet(req) {
@@ -556,8 +566,8 @@ export async function dakinisHandleRestaurantDayPurchasesGet(req) {
          JOIN tenant_stock_items i ON i.id = m.stock_item_id
         WHERE m.business_id = ? AND m.reason = 'compra' AND m.delta > 0
         ORDER BY ${dakinisSqlOrderCreatedAtDesc("m.created_at")}
-        LIMIT 400`,
-      [businessId]
+        LIMIT ?`,
+      [businessId, DAKINIS_DAY_STOCK_LIMIT]
     );
   } catch (err) {
     if (!dakinisIsMissingRelation(err)) throw err;
@@ -571,7 +581,11 @@ export async function dakinisHandleRestaurantDayPurchasesGet(req) {
     name: row.name,
     unit: row.unit
   }));
-  return dakinisJsonSuccess({ movements }, req.dakinisBusiness.type, dakinisMeta(req));
+  return dakinisJsonSuccess(
+    { movements, limit: DAKINIS_DAY_STOCK_LIMIT },
+    req.dakinisBusiness.type,
+    dakinisMeta(req)
+  );
 }
 
 export async function dakinisHandleRestaurantDayProductionGet(req) {
@@ -585,8 +599,8 @@ export async function dakinisHandleRestaurantDayProductionGet(req) {
          FROM tenant_production_batches
         WHERE business_id = ?
         ORDER BY ${dakinisSqlOrderCreatedAtDesc("created_at")}
-        LIMIT 400`,
-      [businessId]
+        LIMIT ?`,
+      [businessId, DAKINIS_DAY_STOCK_LIMIT]
     );
   } catch (err) {
     if (!dakinisIsMissingRelation(err)) throw err;
@@ -603,7 +617,11 @@ export async function dakinisHandleRestaurantDayProductionGet(req) {
       outputs: Array.isArray(outputs) ? outputs : []
     };
   });
-  return dakinisJsonSuccess({ batches }, req.dakinisBusiness.type, dakinisMeta(req));
+  return dakinisJsonSuccess(
+    { batches, limit: DAKINIS_DAY_STOCK_LIMIT },
+    req.dakinisBusiness.type,
+    dakinisMeta(req)
+  );
 }
 
 export async function dakinisHandleRestaurantKitchenGet(req) {
@@ -624,7 +642,7 @@ export async function dakinisHandleRestaurantKitchenGet(req) {
       [businessId]
     )
   ).map((r) => dakinisRowStockItem(r, barcodes[r.slug], unitCosts[r.slug]));
-  await dakinisAttachReorderHints(businessId, items);
+  const movementWindowTruncated = await dakinisAttachReorderHints(businessId, items);
 
   // Best-effort: al abrir inventario, alinea Hub Mi día con mínimos reales (idempotente / día).
   void dakinisSyncLowStockToHub(businessId).catch((err) => {
@@ -706,6 +724,7 @@ export async function dakinisHandleRestaurantKitchenGet(req) {
     {
       items,
       recipes,
+      movementWindowTruncated: movementWindowTruncated === true,
       integrity,
       maxPerRecipe,
       productionHistory: batches,
