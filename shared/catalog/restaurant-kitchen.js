@@ -735,6 +735,43 @@ export function dakinisMenuMetaRecipeSlug(meta) {
   return slug || null;
 }
 
+/** Agotado de servicio. El plato sigue en la carta y no se borra. */
+export function dakinisMenuIsSoldOut(itemOrMeta) {
+  if (!itemOrMeta || typeof itemOrMeta !== "object") return false;
+  if (itemOrMeta.soldOut === true) return true;
+  return itemOrMeta.meta?.soldOut === true;
+}
+
+/** Nombres de las líneas que no pueden entrar porque el plato está agotado. */
+export function dakinisSoldOutLineNames(lines, soldOutIds) {
+  const ids = soldOutIds instanceof Set ? soldOutIds : new Set(soldOutIds || []);
+  const names = [];
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const id = typeof line?.menuId === "string" ? line.menuId.trim() : "";
+    const qty = Number(line?.qty);
+    if (!id || !Number.isFinite(qty) || qty <= 0 || !ids.has(id)) continue;
+    names.push(String(line?.name || id));
+  }
+  return names;
+}
+
+/** El cuerpo solo cambia agotado. No autoriza a cambiar precios. */
+export function dakinisMenuPatchIsSoldOutOnly(body) {
+  const items = Array.isArray(body?.items) ? body.items : [];
+  if (!items.length || body?.create) return false;
+  return items.every((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const keys = Object.keys(item);
+    return (
+      keys.length > 0 &&
+      keys.every((key) => key === "id" || key === "soldOut") &&
+      typeof item.id === "string" &&
+      item.id.trim() &&
+      typeof item.soldOut === "boolean"
+    );
+  });
+}
+
 /**
  * Plan de consumo al vender (1 unidad de menú = 1 batch de la receta vinculada).
  * No divide por outputQuantity: la receta de venta debe definir BOM por ración/plato.

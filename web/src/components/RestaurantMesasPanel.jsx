@@ -29,6 +29,7 @@ export default function RestaurantMesasPanel({
   onCloseTable,
   onSettleOpenOrders,
   onMoveOrders,
+  onSoldOut,
   mesaClosePayment,
   onMesaClosePaymentChange,
   openOrders = []
@@ -70,6 +71,7 @@ export default function RestaurantMesasPanel({
 
   function setTableCartQty(tableId, menuId, delta) {
     if (!tableId) return;
+    if (delta > 0 && menu.some((item) => item.id === menuId && item.soldOut)) return;
     const cur = sessions[tableId] || { cart: {}, notes: "" };
     const cartNext = { ...cur.cart };
     const v = Math.max(0, (cartNext[menuId] || 0) + delta);
@@ -172,6 +174,7 @@ export default function RestaurantMesasPanel({
           onSendKitchen={() => onSendKitchen(selectedTableId, mesaLines, mesaNotes)}
           onPay={handlePay}
           onMoveOrders={onMoveOrders}
+          onSoldOut={onSoldOut}
           onClear={() => {
             const next = { ...sessions };
             delete next[selectedTableId];

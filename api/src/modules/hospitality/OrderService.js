@@ -7,6 +7,8 @@ import {
 } from "./events.js";
 import { dakinisApplyPriceListToLines } from "./PriceListService.js";
 import { dakinisOrderTableMove } from "@dakinis/shared/catalog/restaurant-floor.js";
+import { dakinisSoldOutLineNames } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import { dakinisMenuListItems } from "./MenuService.js";
 
 export const ENTITY_ORDER = "restaurant_order";
 export const ENTITY_INVOICE = "restaurant_invoice";
@@ -101,6 +103,19 @@ export async function dakinisOrdersCreate(businessId, body, ctx = {}) {
   let lines = Array.isArray(body.lines) ? body.lines : [];
   if (!lines.length) {
     return { error: { status: 400, code: "VALIDATION_ERROR", message: "La comanda necesita al menos un plato" } };
+  }
+
+  const menu = await dakinisMenuListItems(businessId);
+  const soldOutIds = menu.filter((item) => item.soldOut).map((item) => item.id);
+  const blocked = dakinisSoldOutLineNames(lines, soldOutIds);
+  if (blocked.length) {
+    return {
+      error: {
+        status: 409,
+        code: "DISH_SOLD_OUT",
+        message: `Agotado: ${blocked.join(", ")}. No entra en la comanda.`
+      }
+    };
   }
 
   const channel = body.channel || "salon";

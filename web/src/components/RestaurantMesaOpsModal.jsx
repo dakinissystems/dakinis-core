@@ -25,7 +25,8 @@ export default function RestaurantMesaOpsModal({
   onSendKitchen,
   onPay,
   onClear,
-  onMoveOrders
+  onMoveOrders,
+  onSoldOut
 }) {
   const dialogRef = useRef(null);
   const [query, setQuery] = useState("");
@@ -312,8 +313,17 @@ export default function RestaurantMesaOpsModal({
                       <div>
                         <strong style={{ display: "block" }}>{item.nameEs || item.name}</strong>
                         <span className="kpi-label" style={{ display: "block", marginTop: "0.15rem" }}>
-                          {item.priceEur?.toFixed(2)} €
+                          {item.soldOut ? t("restaurant.soldOut") : `${item.priceEur?.toFixed(2)} €`}
                         </span>
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{ marginTop: "0.35rem" }}
+                          disabled={busy}
+                          onClick={() => onSoldOut?.(item.id, !item.soldOut)}
+                        >
+                          {item.soldOut ? t("restaurant.soldOutClear") : t("restaurant.soldOutMark")}
+                        </button>
                       </div>
                       <div className="restaurant-mesa-modal__qty">
                         <button
@@ -331,7 +341,7 @@ export default function RestaurantMesaOpsModal({
                         <button
                           type="button"
                           className="restaurant-mesa-modal__qty-btn"
-                          disabled={busy}
+                          disabled={busy || item.soldOut}
                           aria-label="+"
                           onClick={() => onCartQtyChange(item.id, 1)}
                         >
