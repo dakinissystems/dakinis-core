@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DAKINIS_RESTAURANT_PAYMENT_IDS } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import { DAKINIS_RESTAURANT_PAYMENT_IDS, dakinisSentOrderIsEditable } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { dakinisRestaurantPaymentLabel } from "../utils/restaurantOrderMeta.js";
 
 /**
@@ -27,7 +27,8 @@ export default function RestaurantMesaOpsModal({
   onClear,
   onMoveOrders,
   onSoldOut,
-  onPrepError
+  onPrepError,
+  onEditOrder
 }) {
   const dialogRef = useRef(null);
   const [query, setQuery] = useState("");
@@ -236,19 +237,31 @@ export default function RestaurantMesaOpsModal({
                               {line.prepError
                                 ? t("restaurant.prepErrorUncharged")
                                 : `${(Number(line.qty || 0) * Number(line.unitPrice || 0)).toFixed(2)} €`}
-                              {(order.status === "cocina" || order.status === "lista") &&
-                              !line.prepError &&
-                              !order.payment &&
-                              !order.costSnapshot ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-outline"
-                                  style={{ marginLeft: "0.5rem" }}
-                                  disabled={busy}
-                                  onClick={() => onPrepError?.(order.id, idx)}
-                                >
-                                  {t("restaurant.prepErrorMark")}
-                                </button>
+                              {dakinisSentOrderIsEditable(order) && !line.prepError ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline"
+                                    style={{ marginLeft: "0.5rem" }}
+                                    disabled={busy}
+                                    onClick={() =>
+                                      onEditOrder?.(order.id, {
+                                        lineQty: [{ index: idx, qty: Number(line.qty) + 1 }]
+                                      })
+                                    }
+                                  >
+                                    {t("restaurant.orderEditQty")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline"
+                                    style={{ marginLeft: "0.5rem" }}
+                                    disabled={busy}
+                                    onClick={() => onPrepError?.(order.id, idx)}
+                                  >
+                                    {t("restaurant.prepErrorMark")}
+                                  </button>
+                                </>
                               ) : null}
                             </span>
                           </li>
@@ -257,6 +270,43 @@ export default function RestaurantMesaOpsModal({
                       <p className="restaurant-mesa-modal__order-sub">
                         <strong>{Number(order.total || 0).toFixed(2)} €</strong>
                       </p>
+                      {dakinisSentOrderIsEditable(order) ? (
+                        <form
+                          className="restaurant-mesa-modal__order-edit"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const data = new FormData(event.currentTarget);
+                            const menuId = String(data.get("menuId") || "");
+                            const notes = String(data.get("notes") || "");
+                            const orderEdit = {};
+                            if (menuId) orderEdit.addLines = [{ menuId, qty: 1 }];
+                            if (notes !== String(order.notes || "")) orderEdit.notes = notes;
+                            if (!orderEdit.addLines && orderEdit.notes === undefined) return;
+                            onEditOrder?.(order.id, orderEdit);
+                          }}
+                        >
+                          <label className="mockup-field">
+                            <span>{t("restaurant.orderEditAdd")}</span>
+                            <select name="menuId" defaultValue="">
+                              <option value="">{t("restaurant.orderEditAdd")}</option>
+                              {(Array.isArray(menu) ? menu : [])
+                                .filter((item) => item?.id && !item.soldOut)
+                                .map((item) => (
+                                  <option key={item.id} value={item.id}>
+                                    {item.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <label className="mockup-field">
+                            <span>{t("restaurant.orderEditNote")}</span>
+                            <input name="notes" defaultValue={order.notes || ""} />
+                          </label>
+                          <button type="submit" className="btn btn-outline" disabled={busy}>
+                            {t("restaurant.orderEditSaveNote")}
+                          </button>
+                        </form>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

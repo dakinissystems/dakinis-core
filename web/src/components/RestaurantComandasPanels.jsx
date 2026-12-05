@@ -52,6 +52,7 @@ export default function RestaurantComandasPanels({ ctx }) {
     dakinisMoveOpenOrders,
     dakinisSetDishSoldOut,
     dakinisMarkPrepError,
+    dakinisEditSentOrder,
     channel,
     setChannel,
     customerName,
@@ -168,6 +169,7 @@ export default function RestaurantComandasPanels({ ctx }) {
             dakinisMoveOpenOrders={dakinisMoveOpenOrders}
             dakinisSetDishSoldOut={dakinisSetDishSoldOut}
             dakinisMarkPrepError={dakinisMarkPrepError}
+            dakinisEditSentOrder={dakinisEditSentOrder}
             openOrders={openOrders}
           />
         ) : null}

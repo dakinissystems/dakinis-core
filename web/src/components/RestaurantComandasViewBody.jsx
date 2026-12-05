@@ -50,6 +50,7 @@ export function RestaurantComandasMesasView(props) {
     dakinisMoveOpenOrders,
     dakinisSetDishSoldOut,
     dakinisMarkPrepError,
+    dakinisEditSentOrder,
     openOrders = []
   } = props;
 
@@ -81,6 +82,7 @@ export function RestaurantComandasMesasView(props) {
       onMoveOrders={dakinisMoveOpenOrders}
       onSoldOut={dakinisSetDishSoldOut}
     onPrepError={dakinisMarkPrepError}
+    onEditOrder={dakinisEditSentOrder}
     />
   );
 }

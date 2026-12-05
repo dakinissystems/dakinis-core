@@ -7,7 +7,11 @@ import {
 } from "./events.js";
 import { dakinisApplyPriceListToLines } from "./PriceListService.js";
 import { dakinisOrderTableMove } from "@dakinis/shared/catalog/restaurant-floor.js";
-import { dakinisSoldOutLineNames } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import {
+  dakinisChargeableSubtotal,
+  dakinisOrderEditPlan,
+  dakinisSoldOutLineNames
+} from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { dakinisMenuListItems } from "./MenuService.js";
 import { dakinisApplyPrepErrorForOrder } from "./InventoryService.js";
 
@@ -179,6 +183,101 @@ export async function dakinisOrdersCreate(businessId, body, ctx = {}) {
   return { order };
 }
 
+async function dakinisApplyOrderEdit(businessId, orderId, current, edit) {
+  const plan = dakinisOrderEditPlan(current, edit);
+  if (plan.error === "closed") {
+    return {
+      error: {
+        status: 409,
+        code: "ORDER_CLOSED",
+        message: "Una comanda cobrada o cerrada no se modifica."
+      }
+    };
+  }
+  if (plan.error === "decrease") {
+    return {
+      error: {
+        status: 409,
+        code: "LINE_LOCKED",
+        message: "No se quitan platos de una comanda enviada. Si se preparó mal, márcalo como error de preparación."
+      }
+    };
+  }
+  if (plan.error) {
+    return { error: { status: 400, code: "VALIDATION_ERROR", message: "La modificación no tiene platos ni notas válidas." } };
+  }
+
+  const menu = await dakinisMenuListItems(businessId);
+  const byId = new Map(menu.map((item) => [item.id, item]));
+  const additions = [];
+  for (const line of Array.isArray(edit.addLines) ? edit.addLines : []) {
+    const item = byId.get(String(line.menuId).trim());
+    if (!item) {
+      return { error: { status: 400, code: "VALIDATION_ERROR", message: "Ese plato no está en la carta." } };
+    }
+    additions.push({
+      menuId: item.id,
+      name: item.name,
+      qty: Number(line.qty),
+      notes: String(line.notes || "").trim()
+    });
+  }
+  const blocked = dakinisSoldOutLineNames(additions, menu.filter((item) => item.soldOut).map((item) => item.id));
+  if (blocked.length) {
+    return {
+      error: {
+        status: 409,
+        code: "DISH_SOLD_OUT",
+        message: `Agotado: ${blocked.join(", ")}. No entra en la comanda.`
+      }
+    };
+  }
+  const priced = additions.length
+    ? await dakinisApplyPriceListToLines(businessId, additions, current.channel || "salon", { force: true })
+    : [];
+  if (priced.some((line) => !(Number(line.unitPrice) > 0))) {
+    return { error: { status: 400, code: "VALIDATION_ERROR", message: "Ese plato no tiene precio." } };
+  }
+
+  const lines = (Array.isArray(current.lines) ? current.lines : []).map((line) => ({ ...line }));
+  for (const change of Array.isArray(edit.lineQty) ? edit.lineQty : []) {
+    lines[change.index] = { ...lines[change.index], qty: Number(change.qty) };
+  }
+  for (const note of Array.isArray(edit.lineNotes) ? edit.lineNotes : []) {
+    lines[note.index] = { ...lines[note.index], notes: String(note.notes).trim() };
+  }
+  for (const line of priced) {
+    const next = {
+      menuId: line.menuId,
+      name: line.name,
+      qty: line.qty,
+      unitPrice: line.unitPrice,
+      notes: String(line.notes || "").trim(),
+      priceListKey: line.priceListKey,
+      priceSource: line.priceSource
+    };
+    const same = lines.findIndex(
+      (existing) => existing.menuId === next.menuId && existing.prepError !== true && !existing.notes && !next.notes
+    );
+    if (same >= 0) {
+      lines[same] = { ...lines[same], qty: Number(lines[same].qty) + Number(next.qty) };
+    } else {
+      lines.push(next);
+    }
+  }
+  const subtotal = Math.round(dakinisChargeableSubtotal(lines) * 100) / 100;
+  const next = {
+    ...current,
+    lines,
+    subtotal,
+    total: Math.round((subtotal + Number(current.tax || 0)) * 100) / 100,
+    ...(edit.notes !== undefined ? { notes: String(edit.notes).trim() } : {})
+  };
+  await dakinisRun(`UPDATE tenant_records SET payload = ? WHERE id = ?`, [JSON.stringify(next), orderId]);
+  await dakinisSyncOrderSummaryToHub(businessId).catch(() => {});
+  return { order: { id: orderId, ...next } };
+}
+
 /**
  * @param {string} businessId
  * @param {string} orderId
@@ -195,6 +294,9 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
 
   const current = dakinisParsePayload(row);
   const prevStatus = current.status;
+  if (body?.orderEdit && body.status === undefined && body.prepErrorLine === undefined) {
+    return dakinisApplyOrderEdit(businessId, orderId, current, body.orderEdit);
+  }
   if (body && Object.prototype.hasOwnProperty.call(body, "prepErrorLine") && body.status === undefined) {
     return dakinisApplyPrepErrorForOrder({ businessId, orderId, lineIndex: body.prepErrorLine });
   }
