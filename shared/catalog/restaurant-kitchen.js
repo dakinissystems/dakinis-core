@@ -246,6 +246,34 @@ export function dakinisShouldAutoSeedKitchenStock(slug) {
   return DAKINIS_KITCHEN_DEMO_STOCK_SLUGS.includes(s);
 }
 
+/**
+ * True when stock looks exactly like the old qty=0 Manu catalog seed (untouched).
+ * Used to clean tenants created before auto-seed was gated to demos.
+ * @param {Array<{ slug?: string, quantity?: number|string }>} items
+ */
+export function dakinisLooksLikeOrphanedZeroDefaultKitchenSeed(items = []) {
+  const defaults = DAKINIS_RESTAURANT_DEFAULT_ITEMS;
+  if (!Array.isArray(items) || items.length !== defaults.length) return false;
+  const expected = new Set(defaults.map((d) => d.slug));
+  for (const item of items) {
+    const slug = String(item?.slug || "").trim();
+    if (!expected.has(slug)) return false;
+    if (Number(item?.quantity) !== 0) return false;
+  }
+  return true;
+}
+
+/**
+ * True when recipes look exactly like the old Manu default set (untouched).
+ * @param {Array<{ slug?: string }>} recipes
+ */
+export function dakinisLooksLikeOrphanedDefaultKitchenRecipes(recipes = []) {
+  const defaults = DAKINIS_RESTAURANT_DEFAULT_RECIPES;
+  if (!Array.isArray(recipes) || recipes.length !== defaults.length) return false;
+  const expected = new Set(defaults.map((d) => d.slug));
+  return recipes.every((r) => expected.has(String(r?.slug || "").trim()));
+}
+
 /** Canales de venta (salón, apps, etc.). */
 export const DAKINIS_RESTAURANT_CHANNEL_IDS = ["salon", "takeaway", "delivery", "glovo", "uber"];
 
