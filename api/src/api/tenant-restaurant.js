@@ -1054,10 +1054,26 @@ function dakinisLineHasReceiptPrice(line) {
   return line && line.lineCostEur != null && String(line.lineCostEur).trim() !== "";
 }
 
+function dakinisReceiptKey(raw) {
+  if (raw == null || String(raw).trim() === "") return "";
+  const key = String(raw).trim();
+  return /^[A-Za-z0-9_-]{8,80}$/.test(key) ? key : null;
+}
+
+function dakinisReceiptMovementId(key, index) {
+  return `rcp_${key}_${index}`;
+}
+
+function dakinisIsUniqueConstraint(error) {
+  return /unique|constraint/i.test(String(error?.message || error));
+}
+
 /** Recepción con precio: suma stock, recalcula el medio y deja el precio en el movimiento. */
-export async function dakinisApplyValuedStockReceipt(businessId, lines) {
+export async function dakinisApplyValuedStockReceipt(businessId, lines, receiptKey = "") {
   if (lines.some((line) => !dakinisLineHasReceiptPrice(line))) throw dakinisReceiptError("partial");
-  const applied = await dakinisWithTransaction(async (tx) => {
+  const firstId = receiptKey ? dakinisReceiptMovementId(receiptKey, 0) : "";
+  const write = async () =>
+    dakinisWithTransaction(async (tx) => {
     const biz = await tx.queryOne(`SELECT config_json FROM business WHERE id = ?`, [businessId]);
     let config = {};
     try {
@@ -1065,9 +1081,17 @@ export async function dakinisApplyValuedStockReceipt(businessId, lines) {
     } catch {
       config = {};
     }
+    if (firstId) {
+      const prior = await tx.queryOne(
+        `SELECT id FROM tenant_stock_movements WHERE id = ? AND business_id = ?`,
+        [firstId, businessId]
+      );
+      if (prior) return { replay: true, written: [] };
+    }
     let costs = dakinisStockUnitCostsFromConfig(config);
     const written = [];
-    for (const line of lines) {
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
       const slug = typeof line?.itemSlug === "string" ? line.itemSlug.trim() : "";
       if (!dakinisIsSafeStockSlug(slug)) throw dakinisReceiptError("slug");
       const row = await tx.queryOne(
@@ -1089,16 +1113,29 @@ export async function dakinisApplyValuedStockReceipt(businessId, lines) {
       await tx.run(
         `INSERT INTO tenant_stock_movements (id, business_id, stock_item_id, delta, reason, reference_id)
          VALUES (?, ?, ?, ?, 'compra', ?)`,
-        [dakinisNewId("sm"), businessId, row.id, plan.stockQty, dakinisReceiptReference(plan)]
+        [firstId ? dakinisReceiptMovementId(receiptKey, index) : dakinisNewId("sm"), businessId, row.id, plan.stockQty, dakinisReceiptReference(plan)]
       );
       written.push({ slug: row.slug, ...plan });
     }
     config.stockUnitCosts = costs;
     await tx.run(`UPDATE business SET config_json = ? WHERE id = ?`, [JSON.stringify(config), businessId]);
-    return written;
+    return { replay: false, written };
   });
+  let applied;
+  try {
+    applied = await write();
+  } catch (error) {
+    if (!firstId || !dakinisIsUniqueConstraint(error)) throw error;
+    const prior = await dakinisQueryOne(
+      `SELECT id FROM tenant_stock_movements WHERE id = ? AND business_id = ?`,
+      [firstId, businessId]
+    );
+    if (!prior) throw error;
+    return [];
+  }
+  if (applied.replay) return [];
   await dakinisSyncLowStockToHub(businessId).catch(() => {});
-  return applied;
+  return applied.written;
 }
 
 export async function dakinisApplyStockPurchase(businessId, body) {
@@ -1106,9 +1143,13 @@ export async function dakinisApplyStockPurchase(businessId, body) {
   if (lines.length === 0) {
     return { error: { status: 400, code: "VALIDATION_ERROR", message: "lines[] con itemSlug y quantity" } };
   }
+  const receiptKey = dakinisReceiptKey(body?.receiptKey);
+  if (receiptKey == null) {
+    return { error: { status: 400, code: "VALIDATION_ERROR", message: "La clave de la recepción no es válida." } };
+  }
   if (lines.some(dakinisLineHasReceiptPrice)) {
     try {
-      return { applied: await dakinisApplyValuedStockReceipt(businessId, lines) };
+      return { applied: await dakinisApplyValuedStockReceipt(businessId, lines, receiptKey) };
     } catch (error) {
       if (error?.code === "VALIDATION_ERROR") {
         return { error: { status: 400, code: "VALIDATION_ERROR", message: error.message } };
