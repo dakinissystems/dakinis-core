@@ -502,6 +502,41 @@ async function dakinisLoadInventoryIntegrity(businessId, items, recipes, unitCos
   });
 }
 
+export async function dakinisHandleRestaurantDayWasteGet(req) {
+  const gate = dakinisRestaurantOnly(req.dakinisBusiness);
+  if (gate) return gate;
+  const businessId = req.dakinisBusiness.id;
+  const config = await dakinisLoadBusinessConfig(businessId);
+  const unitCosts = dakinisStockUnitCostsFromConfig(config);
+  let rows = [];
+  try {
+    rows = await dakinisQueryAll(
+      `SELECT m.stock_item_id, m.delta, m.reason, m.created_at, i.name, i.slug, i.unit
+         FROM tenant_stock_movements m
+         JOIN tenant_stock_items i ON i.id = m.stock_item_id
+        WHERE m.business_id = ? AND m.reason = 'merma' AND m.delta < 0
+        ORDER BY ${dakinisSqlOrderCreatedAtDesc("m.created_at")}
+        LIMIT 400`,
+      [businessId]
+    );
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+  }
+  const movements = rows.map((row) => {
+    const unitCost = Object.prototype.hasOwnProperty.call(unitCosts, row.slug) ? unitCosts[row.slug] : null;
+    return {
+      stockItemId: row.stock_item_id,
+      delta: row.delta,
+      reason: row.reason,
+      createdAt: row.created_at,
+      name: row.name,
+      unit: row.unit,
+      unitCost
+    };
+  });
+  return dakinisJsonSuccess({ movements }, req.dakinisBusiness.type, dakinisMeta(req));
+}
+
 export async function dakinisHandleRestaurantKitchenGet(req) {
   const gate = dakinisRestaurantOnly(req.dakinisBusiness);
   if (gate) return gate;

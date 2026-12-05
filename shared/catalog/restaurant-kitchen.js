@@ -352,6 +352,57 @@ export function dakinisDayCloseFigures(orders, now = new Date()) {
   };
 }
 
+/**
+ * Merma del día de calendario local. Una salida manual no entra.
+ * El importe, si está, usa el coste medio que trae cada fila (el de ahora), no una foto.
+ */
+export function dakinisDayWaste(movements, now = new Date()) {
+  const day = dakinisLocalDayKey(now);
+  const byId = new Map();
+  for (const row of Array.isArray(movements) ? movements : []) {
+    if (String(row?.reason || "") !== "merma") continue;
+    const delta = Number(row?.delta);
+    if (!Number.isFinite(delta) || delta >= 0) continue;
+    const at = dakinisParseTimestamp(row?.createdAt);
+    if (!Number.isFinite(at) || dakinisLocalDayKey(new Date(at)) !== day) continue;
+    const id = String(row?.stockItemId || "").trim();
+    if (!id) continue;
+    const current = byId.get(id) || {
+      stockItemId: id,
+      name: String(row?.name || id),
+      unit: String(row?.unit || ""),
+      qty: 0,
+      unitCost: null,
+      costKnown: true
+    };
+    current.qty += Math.abs(delta);
+    const cost = row?.unitCost;
+    if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) {
+      if (current.unitCost == null) current.unitCost = cost;
+    } else {
+      current.costKnown = false;
+    }
+    byId.set(id, current);
+  }
+  const lines = [...byId.values()].map((line) => ({
+    stockItemId: line.stockItemId,
+    name: line.name,
+    unit: line.unit,
+    qty: dakinisRoundQty(line.qty),
+    costEur:
+      line.costKnown && typeof line.unitCost === "number"
+        ? Math.round(line.qty * line.unitCost * 100) / 100
+        : null
+  }));
+  const costComplete = lines.every((line) => line.costEur != null);
+  const known = lines.reduce((sum, line) => sum + (line.costEur || 0), 0);
+  return {
+    day,
+    lines,
+    costEur: costComplete ? Math.round(known * 100) / 100 : null
+  };
+}
+
 /** Filas de carta para cartel QR (categoría Entrante → rejilla pública). */
 export const DAKINIS_FERMINA_DISH_ALLERGEN_ROWS = [
   {

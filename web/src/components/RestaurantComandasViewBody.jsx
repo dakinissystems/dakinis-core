@@ -9,7 +9,7 @@ import {
 } from "../utils/restaurantOrderMeta.js";
 import { dakinisReadCashFloat, dakinisReadCashClose, dakinisWriteCashClose } from "../utils/restaurantCashFloat.js";
 import { dakinisTenantJsonFetch } from "../services/api.js";
-import { DAKINIS_RESTAURANT_PAYMENT_IDS } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import { DAKINIS_RESTAURANT_PAYMENT_IDS, dakinisDayWaste } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 
 const STATUS_FLOW = ["nueva", "cocina", "lista", "entregada", "cancelada"];
 
@@ -475,6 +475,7 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
   const sessionToken = apiSession?.token || "";
   const apiSessionRef = useRef(apiSession);
   apiSessionRef.current = apiSession;
+  const [waste, setWaste] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -497,6 +498,25 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
     };
     // Token string — identidad del objeto apiSession remountaba cash-day → 429.
   }, [businessId, sessionToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadWaste() {
+      const sess = apiSessionRef.current;
+      if (!sessionToken || !sess?.token) return;
+      try {
+        const json = await dakinisTenantJsonFetch("/api/tenant/restaurant/day-waste", sess, fetchOpts);
+        if (cancelled) return;
+        setWaste(dakinisDayWaste(json?.data?.movements || []));
+      } catch {
+        if (!cancelled) setWaste(dakinisDayWaste([]));
+      }
+    }
+    loadWaste();
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionToken, fetchOpts]);
   const countedNumber = Number(String(counted).replace(",", "."));
   const difference =
     expectedCash != null && Number.isFinite(countedNumber) ? Math.round((countedNumber - expectedCash) * 100) / 100 : null;
@@ -538,6 +558,24 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
               ? t("fermina.dayCloseMarginIncomplete", "Margen incompleto: alguna comanda no tiene foto de coste.")
               : `${t("fermina.dayCloseMargin", "Margen")} ${Number(dayClose.marginEur).toFixed(2)} €`}
           </li>
+        ) : null}
+        <li>
+          {t("fermina.dayCloseWaste", "Merma de hoy")}:{" "}
+          <strong>
+            {waste == null
+              ? "—"
+              : waste.lines.length === 0
+                ? t("fermina.dayCloseWasteEmpty", "Sin merma")
+                : waste.lines.map((line) => `${line.qty} ${line.unit} ${line.name}`).join(", ")}
+          </strong>
+          {waste && waste.lines.length > 0
+            ? waste.costEur == null
+              ? ` · ${t("fermina.dayCloseWasteCostIncomplete", "Importe incompleto: algún insumo no tiene coste.")}`
+              : ` · ${Number(waste.costEur).toFixed(2)} €`
+            : ""}
+        </li>
+        {waste && waste.lines.length > 0 ? (
+          <li>{t("fermina.dayCloseWasteCostNote", "El importe usa el coste medio de ahora, no una foto del momento.")}</li>
         ) : null}
       </ul>
       <form
