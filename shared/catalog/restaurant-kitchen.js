@@ -850,6 +850,47 @@ export function dakinisChargeableSubtotal(lines) {
   }, 0);
 }
 
+export function dakinisSentOrderIsEditable(order) {
+  const status = String(order?.status || "").toLowerCase();
+  return (status === "cocina" || status === "lista") && !order?.payment && !order?.costSnapshot;
+}
+
+/**
+ * Modificar una comanda ya enviada: sumar platos, subir cantidad o cambiar notas.
+ * Bajar cantidad o quitar una línea no entra aquí.
+ */
+export function dakinisOrderEditPlan(order, edit) {
+  if (!dakinisSentOrderIsEditable(order)) return { error: "closed" };
+  const addLines = Array.isArray(edit?.addLines) ? edit.addLines : [];
+  const lineNotes = Array.isArray(edit?.lineNotes) ? edit.lineNotes : [];
+  const lineQty = Array.isArray(edit?.lineQty) ? edit.lineQty : [];
+  const hasNotes = edit?.notes !== undefined;
+  if (!addLines.length && !lineNotes.length && !lineQty.length && !hasNotes) return { error: "empty" };
+  const lines = Array.isArray(order?.lines) ? order.lines : [];
+  for (const line of addLines) {
+    const menuId = typeof line?.menuId === "string" ? line.menuId.trim() : "";
+    const qty = Number(line?.qty);
+    if (!menuId || !Number.isFinite(qty) || qty <= 0 || qty > 99) return { error: "line" };
+  }
+  for (const change of lineQty) {
+    const index = Number(change?.index);
+    const qty = Number(change?.qty);
+    if (!Number.isInteger(index) || index < 0 || index >= lines.length) return { error: "line" };
+    if (lines[index]?.prepError === true) return { error: "line" };
+    const current = Number(lines[index]?.qty);
+    if (!Number.isFinite(qty) || qty > 99) return { error: "line" };
+    if (qty < current) return { error: "decrease" };
+  }
+  for (const note of lineNotes) {
+    const index = Number(note?.index);
+    if (!Number.isInteger(index) || index < 0 || index >= lines.length || typeof note?.notes !== "string") {
+      return { error: "line" };
+    }
+  }
+  if (hasNotes && typeof edit.notes !== "string") return { error: "line" };
+  return { ok: true };
+}
+
 export function dakinisPrepErrorReference(orderId, lineIndex, slug) {
   const order = String(orderId || "").trim();
   const item = String(slug || "").trim();
