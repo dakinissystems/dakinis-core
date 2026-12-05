@@ -1811,6 +1811,8 @@ export default {
     adminProductDescription: "Descripción (opcional)",
     adminProductDescriptionPlaceholder: "Ingredientes o notas cortas",
     adminProductRecipe: "Receta (consumo al cobro)",
+    yieldAck: "Este plato vende el lote entero ({output}). El cobro descuenta un batch, no una ración.",
+    yieldAckRequired: "Confirma el lote de {name} antes de guardar.",
     foodCost: "Coste {amount} €",
     foodMargin: "Margen {amount} €",
     foodCostMissing: "Coste: falta {items}",

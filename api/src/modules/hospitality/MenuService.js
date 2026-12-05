@@ -6,6 +6,7 @@ import {
   dakinisDishFoodCostFields,
   dakinisMenuMetaRecipeSlug,
   dakinisMenuIsSoldOut,
+  dakinisRecipeYieldLink,
   dakinisStockUnitCostsFromConfig
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { DAKINIS_HOSPITALITY_EVENTS, dakinisHospitalityEmit } from "./events.js";
@@ -86,14 +87,16 @@ function dakinisMenuMetaJsonFromInput(raw = {}, existingMetaJson = "{}") {
   } catch {
     meta = {};
   }
-  if (raw?.recipeSlug !== undefined) {
-    const slug = String(raw.recipeSlug || "").trim();
-    if (slug) meta.recipeSlug = slug;
-    else delete meta.recipeSlug;
-  } else if (raw?.meta && typeof raw.meta === "object" && raw.meta.recipeSlug !== undefined) {
-    const slug = String(raw.meta.recipeSlug || "").trim();
-    if (slug) meta.recipeSlug = slug;
-    else delete meta.recipeSlug;
+  if (raw?.recipeSlug !== undefined || (raw?.meta && typeof raw.meta === "object" && raw.meta.recipeSlug !== undefined)) {
+    const slug = String(raw?.recipeSlug ?? raw?.meta?.recipeSlug ?? "").trim();
+    if (slug) {
+      meta.recipeSlug = slug;
+      if (raw.yieldAck === true) meta.yieldAck = true;
+      else delete meta.yieldAck;
+    } else {
+      delete meta.recipeSlug;
+      delete meta.yieldAck;
+    }
   }
   if (raw?.soldOut !== undefined) {
     if (raw.soldOut === true) meta.soldOut = true;
@@ -258,6 +261,7 @@ export async function dakinisMenuListItems(businessId) {
       }
       const recipeSlug = dakinisMenuMetaRecipeSlug(meta);
       if (recipeSlug) item.recipeSlug = recipeSlug;
+      if (meta.yieldAck === true) item.yieldAck = true;
       if (dakinisMenuIsSoldOut(meta)) item.soldOut = true;
       return item;
     });
@@ -287,7 +291,58 @@ function dakinisUniqueMenuItemId(baseId, existingIds) {
  * @param {string} businessId
  * @param {object} body
  */
+function dakinisRecipeLinksFromMenuBody(body) {
+  const links = [];
+  const rows = [
+    ...(Array.isArray(body?.items) ? body.items : []),
+    ...(Array.isArray(body?.create) ? body.create : body?.create ? [body.create] : [])
+  ];
+  for (const row of rows) {
+    if (row?.recipeSlug === undefined && row?.meta?.recipeSlug === undefined) continue;
+    const slug = String(row?.recipeSlug ?? row?.meta?.recipeSlug ?? "").trim();
+    if (!slug) continue;
+    links.push({ slug, yieldAck: row.yieldAck === true });
+  }
+  return links;
+}
+
+async function dakinisRejectUnackedBatchLinks(businessId, body) {
+  const links = dakinisRecipeLinksFromMenuBody(body);
+  if (!links.length) return null;
+  let recipes = [];
+  try {
+    recipes = await dakinisQueryAll(
+      `SELECT slug, name, output_quantity FROM tenant_recipes WHERE business_id = ?`,
+      [businessId]
+    );
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+    return null;
+  }
+  const bySlug = new Map(recipes.map((row) => [row.slug, row]));
+  for (const link of links) {
+    const recipe = bySlug.get(link.slug);
+    const plan = dakinisRecipeYieldLink(
+      recipe ? { slug: recipe.slug, name: recipe.name, outputQuantity: recipe.output_quantity } : null,
+      link.yieldAck
+    );
+    if (plan.error !== "yield") continue;
+    const name = recipe?.name || link.slug;
+    const output = recipe?.output_quantity;
+    return {
+      error: {
+        status: 409,
+        code: "RECIPE_YIELD",
+        message: `«${name}» rinde ${output}. Confirma que este plato vende el lote entero.`
+      }
+    };
+  }
+  return null;
+}
+
 async function dakinisMenuPatchConfig(businessId, body) {
+  const yieldBlock = await dakinisRejectUnackedBatchLinks(businessId, body);
+  if (yieldBlock) return yieldBlock;
   const config = await dakinisLoadConfig(businessId);
   const current = dakinisMenuFromConfig(config).map((it) => ({ ...it }));
   const byId = new Map(current.filter((it) => it?.id).map((it) => [it.id, { ...it }]));
@@ -307,8 +362,14 @@ async function dakinisMenuPatchConfig(businessId, body) {
     }
     if (patch.recipeSlug !== undefined || patch.meta?.recipeSlug !== undefined) {
       const slug = String(patch.recipeSlug ?? patch.meta?.recipeSlug ?? "").trim();
-      if (slug) row.recipeSlug = slug;
-      else delete row.recipeSlug;
+      if (slug) {
+        row.recipeSlug = slug;
+        if (patch.yieldAck === true) row.yieldAck = true;
+        else delete row.yieldAck;
+      } else {
+        delete row.recipeSlug;
+        delete row.yieldAck;
+      }
     }
     if (patch.soldOut !== undefined) {
       if (patch.soldOut === true) row.soldOut = true;
@@ -337,7 +398,10 @@ async function dakinisMenuPatchConfig(businessId, body) {
     const item = { id, name: String(raw?.name || nameEs).trim(), nameEs, category, priceEur: price };
     if (description) item.description = description;
     const recipeSlug = String(raw?.recipeSlug ?? raw?.meta?.recipeSlug ?? "").trim();
-    if (recipeSlug) item.recipeSlug = recipeSlug;
+    if (recipeSlug) {
+      item.recipeSlug = recipeSlug;
+      if (raw.yieldAck === true) item.yieldAck = true;
+    }
     byId.set(id, item);
   }
 
@@ -355,6 +419,9 @@ export async function dakinisMenuPatch(businessId, body) {
     console.warn("[hospitality:menu] tenant_menu_items missing — patching config until migration 059");
     return dakinisMenuPatchConfig(businessId, body);
   }
+
+  const yieldBlock = await dakinisRejectUnackedBatchLinks(businessId, body);
+  if (yieldBlock) return yieldBlock;
 
   const current = await dakinisMenuListItems(businessId);
   const byId = new Map(current.map((it) => [it.id, { ...it }]));
@@ -397,8 +464,15 @@ export async function dakinisMenuPatch(businessId, body) {
         id
       ]);
       const slug = String(patch.recipeSlug ?? patch.meta?.recipeSlug ?? "").trim();
-      if (slug) byId.get(id).recipeSlug = slug;
-      else delete byId.get(id).recipeSlug;
+      const row = byId.get(id);
+      if (slug) {
+        row.recipeSlug = slug;
+        if (patch.yieldAck === true) row.yieldAck = true;
+        else delete row.yieldAck;
+      } else {
+        delete row.recipeSlug;
+        delete row.yieldAck;
+      }
     }
     if (patch.soldOut !== undefined) {
       const existing = await dakinisQueryOne(
@@ -468,7 +542,10 @@ export async function dakinisMenuPatch(businessId, body) {
     const item = { id, name: String(raw?.name || nameEs).trim(), nameEs, category, priceEur: price };
     if (description) item.description = description;
     const recipeSlug = String(raw?.recipeSlug ?? raw?.meta?.recipeSlug ?? "").trim();
-    if (recipeSlug) item.recipeSlug = recipeSlug;
+    if (recipeSlug) {
+      item.recipeSlug = recipeSlug;
+      if (raw.yieldAck === true) item.yieldAck = true;
+    }
     byId.set(id, item);
   }
 

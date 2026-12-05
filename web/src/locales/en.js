@@ -1809,6 +1809,8 @@ export default {
     adminProductDescription: "Description (optional)",
     adminProductDescriptionPlaceholder: "Ingredients or short notes",
     adminProductRecipe: "Recipe (deduct on payment)",
+    yieldAck: "This dish sells the whole batch ({output}). Payment deducts one batch, not one portion.",
+    yieldAckRequired: "Confirm the batch for {name} before saving.",
     foodCost: "Cost €{amount}",
     foodMargin: "Margin €{amount}",
     foodCostMissing: "Cost: missing {items}",

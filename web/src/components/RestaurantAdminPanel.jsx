@@ -50,6 +50,7 @@ export default function RestaurantAdminPanel({
   const [menu, setMenu] = useState([]);
   const [menuDraft, setMenuDraft] = useState({});
   const [recipeDraft, setRecipeDraft] = useState({});
+  const [yieldAckDraft, setYieldAckDraft] = useState({});
   const [recipeOptions, setRecipeOptions] = useState([]);
   const [menuQuery, setMenuQuery] = useState("");
   const [menuCategory, setMenuCategory] = useState("");
@@ -59,7 +60,8 @@ export default function RestaurantAdminPanel({
     category: "",
     priceEur: "",
     description: "",
-    recipeSlug: ""
+    recipeSlug: "",
+    yieldAck: false
   });
   const [floorBusy, setFloorBusy] = useState(false);
   const [menuBusy, setMenuBusy] = useState(false);
@@ -108,7 +110,12 @@ export default function RestaurantAdminPanel({
       const recipes = Array.isArray(kitchenRes?.data?.recipes) ? kitchenRes.data.recipes : [];
       setRecipeOptions(
         recipes
-          .map((r) => ({ slug: String(r.slug || "").trim(), name: String(r.name || r.slug || "").trim() }))
+          .map((r) => ({
+            slug: String(r.slug || "").trim(),
+            name: String(r.name || r.slug || "").trim(),
+            outputQuantity: Number(r.outputQuantity),
+            outputUnit: String(r.outputUnit || "").trim()
+          }))
           .filter((r) => r.slug)
       );
     } catch (e) {
@@ -168,7 +175,14 @@ export default function RestaurantAdminPanel({
           changed = true;
         }
         if (recipeSlug !== prevSlug) {
+          const batch = dakinisBatchRecipe(recipeOptions, recipeSlug);
+          if (batch && yieldAckDraft[it.id] !== true) {
+            setError(t("restaurant.yieldAckRequired", { name: it.nameEs || it.name || recipeSlug }));
+            setMenuBusy(false);
+            return;
+          }
           patch.recipeSlug = recipeSlug;
+          if (batch) patch.yieldAck = true;
           changed = true;
         }
         if (changed) items.push(patch);
@@ -209,6 +223,11 @@ export default function RestaurantAdminPanel({
       setError(t("restaurant.adminProductPriceRequired"));
       return;
     }
+    const batch = dakinisBatchRecipe(recipeOptions, newProduct.recipeSlug);
+    if (batch && newProduct.yieldAck !== true) {
+      setError(t("restaurant.yieldAckRequired", { name: nameEs }));
+      return;
+    }
 
     setMenuBusy(true);
     setError("");
@@ -225,7 +244,8 @@ export default function RestaurantAdminPanel({
               category: String(newProduct.category || "").trim() || t("restaurant.adminProductCategoryDefault"),
               priceEur,
               description: String(newProduct.description || "").trim(),
-              recipeSlug: String(newProduct.recipeSlug || "").trim() || undefined
+              recipeSlug: String(newProduct.recipeSlug || "").trim() || undefined,
+              ...(batch ? { yieldAck: true } : {})
             }
           ]
         }
@@ -236,7 +256,7 @@ export default function RestaurantAdminPanel({
       setRecipeDraft(
         Object.fromEntries(next.map((it) => [it.id, String(it.recipeSlug || it.meta?.recipeSlug || "")]))
       );
-      setNewProduct({ nameEs: "", category: "", priceEur: "", description: "", recipeSlug: "" });
+      setNewProduct({ nameEs: "", category: "", priceEur: "", description: "", recipeSlug: "", yieldAck: false });
       setMenuNotice(t("restaurant.adminProductAdded", { name: nameEs }));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("restaurant.adminProductAddError"));
@@ -412,6 +432,20 @@ export default function RestaurantAdminPanel({
                               placeholder={t("restaurant.adminProductRecipePlaceholder")}
                               onChange={(e) => setRecipeDraft((prev) => ({ ...prev, [item.id]: e.target.value }))}
                             />
+                            {dakinisBatchRecipe(recipeOptions, recipeDraft[item.id]) ? (
+                              <span className="kpi-label">
+                                <input
+                                  type="checkbox"
+                                  checked={yieldAckDraft[item.id] === true}
+                                  onChange={(event) =>
+                                    setYieldAckDraft((prev) => ({ ...prev, [item.id]: event.target.checked }))
+                                  }
+                                />{" "}
+                                {t("restaurant.yieldAck", {
+                                  output: dakinisBatchRecipeLabel(recipeOptions, recipeDraft[item.id])
+                                })}
+                              </span>
+                            ) : null}
                           </label>
                         </li>
                       );
@@ -518,9 +552,19 @@ export default function RestaurantAdminPanel({
                     type="text"
                     list="restaurant-menu-recipes"
                     value={newProduct.recipeSlug}
-                    onChange={(e) => setNewProduct((prev) => ({ ...prev, recipeSlug: e.target.value }))}
+                    onChange={(e) => setNewProduct((prev) => ({ ...prev, recipeSlug: e.target.value, yieldAck: false }))}
                     placeholder={t("restaurant.adminProductRecipePlaceholder")}
                   />
+                  {dakinisBatchRecipe(recipeOptions, newProduct.recipeSlug) ? (
+                    <span className="kpi-label">
+                      <input
+                        type="checkbox"
+                        checked={newProduct.yieldAck === true}
+                        onChange={(event) => setNewProduct((prev) => ({ ...prev, yieldAck: event.target.checked }))}
+                      />{" "}
+                      {t("restaurant.yieldAck", { output: dakinisBatchRecipeLabel(recipeOptions, newProduct.recipeSlug) })}
+                    </span>
+                  ) : null}
                 </label>
               </div>
               <datalist id="restaurant-menu-recipes">
@@ -606,6 +650,19 @@ export default function RestaurantAdminPanel({
       {show("fiscal") ? <RestaurantFiscalPanel apiSession={apiSession} fetchOpts={fetchOpts} /> : null}
     </div>
   );
+}
+
+function dakinisBatchRecipe(options, slug) {
+  const recipe = (options || []).find((row) => row.slug === String(slug || "").trim());
+  const output = Number(recipe?.outputQuantity);
+  if (!recipe || !Number.isFinite(output) || output <= 1) return null;
+  return recipe;
+}
+
+function dakinisBatchRecipeLabel(options, slug) {
+  const recipe = dakinisBatchRecipe(options, slug);
+  if (!recipe) return "";
+  return `${recipe.outputQuantity} ${recipe.outputUnit || ""}`.trim();
 }
 
 function dakinisPendingMenuChangeCount(menu, priceDraft, recipeDraft) {

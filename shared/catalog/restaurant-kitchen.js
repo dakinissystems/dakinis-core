@@ -933,6 +933,19 @@ export function dakinisMenuPatchIsSoldOutOnly(body) {
 }
 
 /**
+/** Un rendimiento mayor que 1 es un lote. Enlazar el plato exige confirmar que se vende entero. */
+export function dakinisRecipeLinkNeedsYieldAck(recipe) {
+  const output = Number(recipe?.outputQuantity);
+  return Number.isFinite(output) && output > 1;
+}
+
+export function dakinisRecipeYieldLink(recipe, ack) {
+  if (!dakinisRecipeLinkNeedsYieldAck(recipe)) return { ok: true };
+  if (ack === true) return { ok: true, acknowledged: true };
+  return { error: "yield" };
+}
+
+/**
  * Plan de consumo al vender (1 unidad de menú = 1 batch de la receta vinculada).
  * No divide por outputQuantity: la receta de venta debe definir BOM por ración/plato.
  * Recetas de producción por lote (p.ej. 36 empanadas) se vinculan a un plato “docena/lote”
@@ -1158,7 +1171,7 @@ export function dakinisInventoryIntegrity({ menuItems, recipes, stockItems, unit
       continue;
     }
     const output = Number(recipe.outputQuantity);
-    if (Number.isFinite(output) && output > 1) {
+    if (Number.isFinite(output) && output > 1 && dish?.yieldAck !== true) {
       issues.push({
         code: "yield_check",
         severity: "warning",
