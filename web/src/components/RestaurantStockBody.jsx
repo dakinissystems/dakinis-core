@@ -422,6 +422,7 @@ export function RestaurantStockInventoryGrid({
     <div className="module-grid tenant-panel-grid">
       <article className="card">
         <h4>{t("kitchen.inventory")}</h4>
+        <InventoryIntegrity t={t} integrity={kitchen.integrity} />
         <div className="mockup-table-wrap tenant-table-scroll">
           <table className="mockup-table tenant-stock-table">
             <thead>
@@ -564,6 +565,41 @@ export function RestaurantStockInventoryGrid({
   );
 }
 
+function dakinisIntegrityLine(t, issue) {
+  if (issue.code === "dish_without_recipe") return t("kitchen.integrityDish", { name: issue.name });
+  if (issue.code === "unknown_recipe") return t("kitchen.integrityUnknown", { name: issue.name });
+  if (issue.code === "batch_sold_as_plate") {
+    return t("kitchen.integrityBatch", {
+      name: issue.name,
+      recipe: issue.recipeName,
+      output: `${issue.outputQuantity} ${issue.outputUnit || ""}`.trim()
+    });
+  }
+  if (issue.code === "ingredient_without_cost") {
+    return t("kitchen.integrityCost", { name: issue.name, item: issue.itemName });
+  }
+  if (issue.code === "stock_not_initialized") return t("kitchen.integrityStock", { name: issue.name });
+  return issue.code;
+}
+
+function InventoryIntegrity({ t, integrity }) {
+  if (!integrity) return null;
+  const issues = Array.isArray(integrity.issues) ? integrity.issues : [];
+  if (!issues.length) {
+    return <p className="kpi-label">{t("kitchen.integrityOk")}</p>;
+  }
+  return (
+    <div style={{ marginBottom: "0.75rem" }}>
+      <p className="kpi-label">{t("kitchen.integrityTitle")}</p>
+      <ul className="kpi-label">
+        {issues.map((issue, index) => (
+          <li key={`${issue.code}-${issue.name}-${index}`}>{dakinisIntegrityLine(t, issue)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function dakinisMovementReasonLabel(t, reason) {
   const key = {
     venta: "kitchen.reasonSale",
@@ -571,7 +607,8 @@ function dakinisMovementReasonLabel(t, reason) {
     "salida-manual": "kitchen.reasonOut",
     "entrada-manual": "kitchen.reasonIn",
     "salida-escaneo": "kitchen.reasonScanOut",
-    "entrada-escaneo": "kitchen.reasonScanIn"
+    "entrada-escaneo": "kitchen.reasonScanIn",
+    "venta-anulada": "kitchen.reasonVoid"
   }[reason];
   return key ? t(key) : reason || t("kitchen.reasonNone");
 }
