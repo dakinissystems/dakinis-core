@@ -321,14 +321,41 @@ async function dakinisPruneOrphanedZeroDefaultKitchenSeedAsync(businessId) {
   return true;
 }
 
+/** Seed Manu recipes without stock so cocina/sale-deduct work; never inserts qty=0 items. */
+async function dakinisEnsureDefaultRecipesOnlyAsync(businessId) {
+  const recipeRows = await dakinisQueryAll(`SELECT slug FROM tenant_recipes WHERE business_id = ?`, [
+    businessId
+  ]);
+  if (recipeRows.length > 0) return false;
+
+  for (const recipe of DAKINIS_RESTAURANT_DEFAULT_RECIPES) {
+    await dakinisRun(
+      `INSERT INTO tenant_recipes (id, business_id, slug, name, output_label, output_quantity, output_unit, lines_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        dakinisNewId("rcp"),
+        businessId,
+        recipe.slug,
+        recipe.name,
+        recipe.outputLabel,
+        recipe.outputQuantity,
+        recipe.outputUnit,
+        JSON.stringify(recipe.lines)
+      ]
+    );
+  }
+  return true;
+}
+
 async function dakinisEnsureRestaurantKitchenSeedAsync(businessId) {
   await dakinisEnsureRestaurantProfileAsync(businessId);
 
   const biz = await dakinisQueryOne(`SELECT slug FROM business WHERE id = ?`, [businessId]);
-  // Real customers: profile only — empty stock until they add items (avoids I-7 qty=0 spam).
+  // Real customers: no qty=0 stock (avoids I-7), but recipes-only so BOM/sale-deduct can map.
   // Also prune untouched qty=0 Manu seed left by the pre-#45 auto-seed.
   if (!dakinisShouldAutoSeedKitchenStock(biz?.slug)) {
     await dakinisPruneOrphanedZeroDefaultKitchenSeedAsync(businessId);
+    await dakinisEnsureDefaultRecipesOnlyAsync(businessId);
     return;
   }
 

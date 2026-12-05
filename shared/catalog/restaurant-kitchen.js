@@ -237,8 +237,8 @@ export const DAKINIS_KITCHEN_DEMO_STOCK_SLUGS = Object.freeze([
 ]);
 
 /**
- * Real tenants start with an empty kitchen (profile only).
- * Auto-inserting qty=0 stock triggers I-7 criticals and blocks day-0 trust.
+ * Real tenants skip qty=0 stock seed (I-7 day-0 spam).
+ * Recipes-only seed still runs for real tenants so cocina/sale-deduct can map BOM.
  * @param {string|null|undefined} slug
  */
 export function dakinisShouldAutoSeedKitchenStock(slug) {
