@@ -7,7 +7,7 @@ import {
   DAKINIS_RESTAURANT_APP_CHANNEL_IDS,
   DAKINIS_RESTAURANT_LOCAL_CHANNEL_IDS
 } from "../utils/restaurantOrderMeta.js";
-import { dakinisReadCashFloat, dakinisReadCashClose, dakinisWriteCashClose } from "../utils/restaurantCashFloat.js";
+import { dakinisCashFloatDateKey, dakinisReadCashFloat, dakinisReadCashClose, dakinisWriteCashClose } from "../utils/restaurantCashFloat.js";
 import { dakinisTenantJsonFetch } from "../services/api.js";
 import {
   DAKINIS_RESTAURANT_PAYMENT_IDS,
@@ -659,7 +659,7 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
                 expectedCash,
                 countedCash: countedNumber,
                 note: note.trim(),
-                dateKey: new Date().toISOString().slice(0, 10)
+                dateKey: dakinisCashFloatDateKey()
               }
             });
             const close = json?.data?.close;

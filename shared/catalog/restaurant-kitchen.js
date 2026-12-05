@@ -290,6 +290,12 @@ export function dakinisNormalizeRestaurantPayment(value) {
   return DAKINIS_RESTAURANT_PAYMENT_IDS.includes(id) ? id : "tarjeta";
 }
 
+/** Día `YYYY-MM-DD` que manda el local. Una cadena que no lo es no se guarda. */
+export function dakinisCashDateKey(raw) {
+  const key = String(raw || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : "";
+}
+
 export function dakinisLocalDayKey(now = new Date()) {
   const date = now instanceof Date ? now : new Date(now);
   if (Number.isNaN(date.getTime())) return "";
