@@ -34,7 +34,9 @@ import {
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantPlanOutputs,
   dakinisRestaurantValidatePlan,
-  dakinisShouldAutoSeedKitchenStock
+  dakinisShouldAutoSeedKitchenStock,
+  dakinisLooksLikeOrphanedZeroDefaultKitchenSeed,
+  dakinisLooksLikeOrphanedDefaultKitchenRecipes
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import {
   dakinisNormalizeStockScanCode,
@@ -303,12 +305,32 @@ export async function dakinisAdjustStock(businessId, itemId, delta, reason, refe
   }
 }
 
+async function dakinisPruneOrphanedZeroDefaultKitchenSeedAsync(businessId) {
+  const items = await dakinisQueryAll(
+    `SELECT slug, quantity FROM tenant_stock_items WHERE business_id = ?`,
+    [businessId]
+  );
+  if (!dakinisLooksLikeOrphanedZeroDefaultKitchenSeed(items)) return false;
+
+  await dakinisRun(`DELETE FROM tenant_stock_items WHERE business_id = ?`, [businessId]);
+
+  const recipes = await dakinisQueryAll(`SELECT slug FROM tenant_recipes WHERE business_id = ?`, [businessId]);
+  if (dakinisLooksLikeOrphanedDefaultKitchenRecipes(recipes)) {
+    await dakinisRun(`DELETE FROM tenant_recipes WHERE business_id = ?`, [businessId]);
+  }
+  return true;
+}
+
 async function dakinisEnsureRestaurantKitchenSeedAsync(businessId) {
   await dakinisEnsureRestaurantProfileAsync(businessId);
 
   const biz = await dakinisQueryOne(`SELECT slug FROM business WHERE id = ?`, [businessId]);
   // Real customers: profile only — empty stock until they add items (avoids I-7 qty=0 spam).
-  if (!dakinisShouldAutoSeedKitchenStock(biz?.slug)) return;
+  // Also prune untouched qty=0 Manu seed left by the pre-#45 auto-seed.
+  if (!dakinisShouldAutoSeedKitchenStock(biz?.slug)) {
+    await dakinisPruneOrphanedZeroDefaultKitchenSeedAsync(businessId);
+    return;
+  }
 
   const isDumpling = biz?.slug === DAKINIS_DUMPLING_HOUSE_SLUG;
   const isFermina = biz?.slug === DAKINIS_FERMINA_HOUSE_SLUG;
