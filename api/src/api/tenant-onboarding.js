@@ -2,8 +2,85 @@
  * B10 — Checklist guiado de onboarding (estado derivado + deep links).
  */
 
-import { dakinisQueryOne } from "../db/query.js";
+import { dakinisQueryAll, dakinisQueryOne } from "../db/query.js";
 import { dakinisIsPostgresDriver } from "../db/postgres.js";
+import { dakinisStockUnitCostNumber, dakinisStockUnitCostsFromConfig } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+
+const DAKINIS_HOSPITALITY_TYPES = new Set([
+  "restaurante",
+  "burger",
+  "pizzeria",
+  "bar",
+  "cafeteria",
+  "heladeria",
+  "foodtruck"
+]);
+
+export function dakinisIsHospitalityType(type) {
+  return DAKINIS_HOSPITALITY_TYPES.has(String(type || "").trim().toLowerCase());
+}
+
+/**
+ * Recetas y costes para abrir. Un plato sin receta, o un insumo de esa receta sin coste, no está listo.
+ * @param {Array<{ active?: number, meta_json?: string }>} menuRows
+ * @param {Array<{ slug?: string, lines_json?: string }>} recipeRows
+ * @param {Record<string, number>} [unitCostBySlug]
+ */
+export function dakinisRestaurantSetupProgress(menuRows, recipeRows, unitCostBySlug) {
+  let unlinked = 0;
+  let linked = 0;
+  const slugs = new Set();
+  for (const row of menuRows || []) {
+    if (Number(row?.active) === 0) continue;
+    let meta = {};
+    try {
+      meta = JSON.parse(row?.meta_json || "{}");
+    } catch {
+      meta = {};
+    }
+    const slug = typeof meta?.recipeSlug === "string" ? meta.recipeSlug.trim() : "";
+    if (!slug) unlinked += 1;
+    else {
+      linked += 1;
+      slugs.add(slug);
+    }
+  }
+  const recipeBySlug = new Map();
+  for (const row of recipeRows || []) {
+    const slug = String(row?.slug || "").trim();
+    if (!slug) continue;
+    let lines = [];
+    try {
+      lines = JSON.parse(row?.lines_json || "[]");
+    } catch {
+      lines = [];
+    }
+    recipeBySlug.set(slug, Array.isArray(lines) ? lines : []);
+  }
+  let unknown = 0;
+  const missingCost = new Set();
+  for (const slug of slugs) {
+    const lines = recipeBySlug.get(slug);
+    if (!lines) {
+      unknown += 1;
+      continue;
+    }
+    for (const line of lines) {
+      const itemSlug = typeof line?.itemSlug === "string" ? line.itemSlug.trim() : "";
+      if (!itemSlug) continue;
+      if (dakinisStockUnitCostNumber(unitCostBySlug?.[itemSlug]) == null) missingCost.add(itemSlug);
+    }
+  }
+  const dishes = linked + unlinked;
+  return {
+    dishes,
+    unlinked,
+    unknown,
+    missingCost: missingCost.size,
+    recipesDone: dishes > 0 && unlinked === 0 && unknown === 0,
+    costsDone: linked > 0 && unknown === 0 && missingCost.size === 0
+  };
+}
 
 const HUB_MEMBERS_URL = "https://hub.dakinissystems.com/admin/members";
 
@@ -130,6 +207,28 @@ export async function dakinisBuildTenantOnboarding(businessId, config = {}, busi
 
   hubMembers = await dakinisCountHubWorkspaceMembers(businessId, business);
   const teamCount = dakinisResolveOnboardingTeamCount(coreUsers, hubMembers);
+  let setup = null;
+  if (dakinisIsHospitalityType(business.type)) {
+    let menuRows = [];
+    let recipeRows = [];
+    try {
+      menuRows = await dakinisQueryAll(
+        `SELECT active, meta_json FROM tenant_menu_items WHERE business_id = ?`,
+        [businessId]
+      );
+    } catch {
+      menuRows = [];
+    }
+    try {
+      recipeRows = await dakinisQueryAll(
+        `SELECT slug, lines_json FROM tenant_recipes WHERE business_id = ?`,
+        [businessId]
+      );
+    } catch {
+      recipeRows = [];
+    }
+    setup = dakinisRestaurantSetupProgress(menuRows, recipeRows, dakinisStockUnitCostsFromConfig(config));
+  }
 
   const skipped = new Set(
     Array.isArray(config.onboarding?.skipped) ? config.onboarding.skipped.map(String) : []
@@ -167,6 +266,40 @@ export async function dakinisBuildTenantOnboarding(businessId, config = {}, busi
           ? `${menuCount} productos`
           : "Importa un CSV o añade el primer producto",
     },
+    ...(setup
+      ? [
+          {
+            id: "recetas",
+            label: "Enlazar recetas",
+            href: "/sistema/restaurante?task=config&sub=carta",
+            done: skipped.has("recetas") || setup.recipesDone,
+            detail: setup.recipesDone
+              ? "Cada plato tiene receta"
+              : setup.dishes === 0
+                ? "Primero carga la carta"
+                : setup.unknown > 0
+                  ? setup.unknown === 1
+                    ? "1 receta que no existe"
+                    : `${setup.unknown} recetas que no existen`
+                  : setup.unlinked === 1
+                    ? "1 plato sin receta"
+                    : `${setup.unlinked} platos sin receta`
+          },
+          {
+            id: "costes",
+            label: "Poner el coste de los insumos",
+            href: "/sistema/restaurante?task=inventario",
+            done: skipped.has("costes") || setup.costsDone,
+            detail: setup.costsDone
+              ? "Cada insumo de la carta tiene coste"
+              : setup.missingCost > 0
+                ? setup.missingCost === 1
+                  ? "1 insumo sin coste"
+                  : `${setup.missingCost} insumos sin coste`
+                : "Enlaza una receta antes"
+          }
+        ]
+      : []),
     {
       id: "inventario",
       label: "Poner stock",
