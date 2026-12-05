@@ -32,6 +32,8 @@ export default function RestaurantAdminPanel({
   const [sessions, setSessions] = useState({});
   const [menu, setMenu] = useState([]);
   const [menuDraft, setMenuDraft] = useState({});
+  const [recipeDraft, setRecipeDraft] = useState({});
+  const [recipeOptions, setRecipeOptions] = useState([]);
   const [menuQuery, setMenuQuery] = useState("");
   const [menuCategory, setMenuCategory] = useState("");
   const [menuSort, setMenuSort] = useState("name");
@@ -39,7 +41,8 @@ export default function RestaurantAdminPanel({
     nameEs: "",
     category: "",
     priceEur: "",
-    description: ""
+    description: "",
+    recipeSlug: ""
   });
   const [floorBusy, setFloorBusy] = useState(false);
   const [menuBusy, setMenuBusy] = useState(false);
@@ -70,19 +73,31 @@ export default function RestaurantAdminPanel({
     if (!sessionToken || !sess?.token || !needsFloorOrMenu) return;
     setError("");
     try {
-      const [floorState, menuRes] = await Promise.all([
+      const [floorState, menuRes, kitchenRes] = await Promise.all([
         dakinisFetchRestaurantFloor(sess, fetchOpts),
-        dakinisTenantJsonFetch("/api/tenant/restaurant/menu", sess, fetchOpts)
+        dakinisTenantJsonFetch("/api/tenant/restaurant/menu", sess, fetchOpts),
+        !sections || sections.includes("menu")
+          ? dakinisTenantJsonFetch("/api/tenant/restaurant/kitchen", sess, fetchOpts).catch(() => null)
+          : Promise.resolve(null)
       ]);
       setTables(floorState.tables);
       setSessions(floorState.sessions);
       const items = Array.isArray(menuRes?.data?.menu) ? menuRes.data.menu : [];
       setMenu(items);
       setMenuDraft(Object.fromEntries(items.map((it) => [it.id, String(it.priceEur ?? "")])));
+      setRecipeDraft(
+        Object.fromEntries(items.map((it) => [it.id, String(it.recipeSlug || it.meta?.recipeSlug || "")]))
+      );
+      const recipes = Array.isArray(kitchenRes?.data?.recipes) ? kitchenRes.data.recipes : [];
+      setRecipeOptions(
+        recipes
+          .map((r) => ({ slug: String(r.slug || "").trim(), name: String(r.name || r.slug || "").trim() }))
+          .filter((r) => r.slug)
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : t("fermina.loadError"));
     }
-  }, [sessionToken, fetchOpts, t, needsFloorOrMenu]);
+  }, [sessionToken, fetchOpts, t, needsFloorOrMenu, sections]);
 
   useEffect(() => {
     reload();
@@ -121,17 +136,28 @@ export default function RestaurantAdminPanel({
       const items = [];
       for (const it of menu) {
         const raw = menuDraft[it.id];
-        if (raw == null || String(raw).trim() === "") continue;
-        const priceEur = Number(String(raw).replace(",", "."));
-        if (!Number.isFinite(priceEur) || priceEur < 0) {
-          setError("Hay un precio que no es un importe válido.");
-          setMenuBusy(false);
-          return;
+        const recipeSlug = String(recipeDraft[it.id] ?? "").trim();
+        const prevSlug = String(it.recipeSlug || it.meta?.recipeSlug || "").trim();
+        const patch = { id: it.id };
+        let changed = false;
+        if (raw != null && String(raw).trim() !== "") {
+          const priceEur = Number(String(raw).replace(",", "."));
+          if (!Number.isFinite(priceEur) || priceEur < 0) {
+            setError("Hay un precio que no es un importe válido.");
+            setMenuBusy(false);
+            return;
+          }
+          patch.priceEur = priceEur;
+          changed = true;
         }
-        items.push({ id: it.id, priceEur });
+        if (recipeSlug !== prevSlug) {
+          patch.recipeSlug = recipeSlug;
+          changed = true;
+        }
+        if (changed) items.push(patch);
       }
       if (!items.length) {
-        setError("No hay precios para guardar. Un campo vacío no se convierte en 0 €.");
+        setError(t("restaurant.adminPricesNothingToSave"));
         setMenuBusy(false);
         return;
       }
@@ -143,6 +169,9 @@ export default function RestaurantAdminPanel({
       const next = Array.isArray(json?.data?.menu) ? json.data.menu : menu;
       setMenu(next);
       setMenuDraft(Object.fromEntries(next.map((it) => [it.id, String(it.priceEur ?? "")])));
+      setRecipeDraft(
+        Object.fromEntries(next.map((it) => [it.id, String(it.recipeSlug || it.meta?.recipeSlug || "")]))
+      );
       setMenuNotice(t("restaurant.adminPricesSaved"));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("restaurant.menuSaveError"));
@@ -178,7 +207,8 @@ export default function RestaurantAdminPanel({
               name: nameEs,
               category: String(newProduct.category || "").trim() || t("restaurant.adminProductCategoryDefault"),
               priceEur,
-              description: String(newProduct.description || "").trim()
+              description: String(newProduct.description || "").trim(),
+              recipeSlug: String(newProduct.recipeSlug || "").trim() || undefined
             }
           ]
         }
@@ -186,7 +216,10 @@ export default function RestaurantAdminPanel({
       const next = Array.isArray(json?.data?.menu) ? json.data.menu : menu;
       setMenu(next);
       setMenuDraft(Object.fromEntries(next.map((it) => [it.id, String(it.priceEur ?? "")])));
-      setNewProduct({ nameEs: "", category: "", priceEur: "", description: "" });
+      setRecipeDraft(
+        Object.fromEntries(next.map((it) => [it.id, String(it.recipeSlug || it.meta?.recipeSlug || "")]))
+      );
+      setNewProduct({ nameEs: "", category: "", priceEur: "", description: "", recipeSlug: "" });
       setMenuNotice(t("restaurant.adminProductAdded", { name: nameEs }));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("restaurant.adminProductAddError"));
@@ -331,8 +364,8 @@ export default function RestaurantAdminPanel({
                       const raw = menuDraft[item.id] ?? "";
                       const hint = String(raw).trim() === "" ? "Sin precio" : Number(String(raw).replace(",", ".")) === 0 ? "Precio cero" : "";
                       return (
-                        <li key={item.id} style={{ display: "flex", gap: "0.75rem", alignItems: "center", justifyContent: "space-between", padding: "0.45rem 0", borderTop: "1px solid var(--dakinis-border, rgba(255,255,255,0.08))" }}>
-                          <span>{item.nameEs || item.name}</span>
+                        <li key={item.id} style={{ display: "flex", gap: "0.75rem", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", padding: "0.45rem 0", borderTop: "1px solid var(--dakinis-border, rgba(255,255,255,0.08))" }}>
+                          <span style={{ flex: "1 1 8rem" }}>{item.nameEs || item.name}</span>
                           <label className="mockup-field" style={{ margin: 0, minWidth: "9rem" }}>
                             <span className="sr-only">{t("restaurant.priceEur")}</span>
                             <input
@@ -344,6 +377,17 @@ export default function RestaurantAdminPanel({
                             />
                             {hint ? <span className="kpi-label">{hint}</span> : null}
                           </label>
+                          <label className="mockup-field" style={{ margin: 0, minWidth: "11rem" }}>
+                            <span className="sr-only">{t("restaurant.adminProductRecipe")}</span>
+                            <input
+                              type="text"
+                              list="restaurant-menu-recipes"
+                              aria-label={`${t("restaurant.adminProductRecipe")} — ${item.nameEs || item.name}`}
+                              value={recipeDraft[item.id] ?? ""}
+                              placeholder={t("restaurant.adminProductRecipePlaceholder")}
+                              onChange={(e) => setRecipeDraft((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                            />
+                          </label>
                         </li>
                       );
                     })}
@@ -353,7 +397,7 @@ export default function RestaurantAdminPanel({
             )}
             <div style={{ position: "sticky", bottom: 0, marginTop: "0.75rem", padding: "0.65rem 0", background: "var(--dakinis-surface, #111827)" }}>
               <p className="kpi-label" style={{ margin: "0 0 0.35rem" }}>
-                Cambios pendientes: {dakinisPendingPriceCount(menu, menuDraft)}
+                Cambios pendientes: {dakinisPendingMenuChangeCount(menu, menuDraft, recipeDraft)}
               </p>
               <button
                 type="button"
@@ -443,7 +487,24 @@ export default function RestaurantAdminPanel({
                     placeholder="Sin precio"
                   />
                 </label>
+                <label className="mockup-field">
+                  <span>{t("restaurant.adminProductRecipe")}</span>
+                  <input
+                    type="text"
+                    list="restaurant-menu-recipes"
+                    value={newProduct.recipeSlug}
+                    onChange={(e) => setNewProduct((prev) => ({ ...prev, recipeSlug: e.target.value }))}
+                    placeholder={t("restaurant.adminProductRecipePlaceholder")}
+                  />
+                </label>
               </div>
+              <datalist id="restaurant-menu-recipes">
+                {recipeOptions.map((r) => (
+                  <option key={r.slug} value={r.slug}>
+                    {r.name}
+                  </option>
+                ))}
+              </datalist>
               <label className="mockup-field" style={{ display: "block", marginTop: "0.75rem" }}>
                 <span>{t("restaurant.adminProductDescription")}</span>
                 <input
@@ -522,11 +583,14 @@ export default function RestaurantAdminPanel({
   );
 }
 
-function dakinisPendingPriceCount(menu, draft) {
+function dakinisPendingMenuChangeCount(menu, priceDraft, recipeDraft) {
   return menu.filter((item) => {
-    const raw = draft[item.id];
+    const raw = priceDraft[item.id];
     const stored = item.priceEur == null || item.priceEur === "" ? "" : String(item.priceEur);
-    return String(raw ?? "") !== stored;
+    const priceChanged = String(raw ?? "") !== stored;
+    const prevSlug = String(item.recipeSlug || item.meta?.recipeSlug || "").trim();
+    const nextSlug = String(recipeDraft[item.id] ?? "").trim();
+    return priceChanged || nextSlug !== prevSlug;
   }).length;
 }
 
