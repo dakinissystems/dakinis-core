@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { dakinisSqlInsertIgnore } from "../../db/dialect.js";
 import { dakinisQueryAll, dakinisQueryOne, dakinisRun } from "../../db/query.js";
 import { dakinisSlugFromName } from "@dakinis/shared/catalog/stock-barcodes.js";
+import { dakinisMenuMetaRecipeSlug } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { DAKINIS_HOSPITALITY_EVENTS, dakinisHospitalityEmit } from "./events.js";
 import { dakinisIsMissingRelation } from "./sql-errors.js";
 
@@ -175,7 +176,7 @@ export async function dakinisMenuListItems(businessId) {
   let rows;
   try {
     rows = await dakinisQueryAll(
-    `SELECT i.id, i.name, i.name_es, i.description, i.active, c.name AS category,
+    `SELECT i.id, i.name, i.name_es, i.description, i.active, i.meta_json, c.name AS category,
             p.price_cents
      FROM tenant_menu_items i
      LEFT JOIN tenant_menu_categories c ON c.id = i.category_id
@@ -201,6 +202,14 @@ export async function dakinisMenuListItems(businessId) {
         priceEur: dakinisCentsToEur(r.price_cents)
       };
       if (r.description) item.description = r.description;
+      let meta = {};
+      try {
+        meta = JSON.parse(r.meta_json || "{}");
+      } catch {
+        meta = {};
+      }
+      const recipeSlug = dakinisMenuMetaRecipeSlug(meta);
+      if (recipeSlug) item.recipeSlug = recipeSlug;
       return item;
     });
   }
