@@ -450,6 +450,54 @@ export function dakinisDayPurchases(movements, now = new Date()) {
   };
 }
 
+/**
+ * Producción del día de calendario local. Suma lo previsto y lo que salió.
+ * Un lote sin conteo deja esa receta sin diferencia. No es una merma: el plan ya descontó los insumos.
+ */
+export function dakinisDayProduction(batches, now = new Date()) {
+  const day = dakinisLocalDayKey(now);
+  const bySlug = new Map();
+  for (const batch of Array.isArray(batches) ? batches : []) {
+    const at = dakinisParseTimestamp(batch?.createdAt);
+    if (!Number.isFinite(at) || dakinisLocalDayKey(new Date(at)) !== day) continue;
+    const outputs = Array.isArray(batch?.outputs) ? batch.outputs : [];
+    for (const output of outputs) {
+      const slug = String(output?.recipeSlug || "").trim();
+      if (!slug) continue;
+      const planned = Number(output?.totalOutput);
+      if (!Number.isFinite(planned) || planned < 0) continue;
+      const current = bySlug.get(slug) || {
+        recipeSlug: slug,
+        name: String(output?.recipeName || slug),
+        unit: String(output?.outputLabel || output?.outputUnit || ""),
+        planned: 0,
+        actual: 0,
+        shortfall: 0,
+        counted: true
+      };
+      current.planned += planned;
+      const actual = output?.actualOutput;
+      if (typeof actual === "number" && Number.isFinite(actual) && actual >= 0) {
+        current.actual += actual;
+        const short = Number(output?.shortfall);
+        current.shortfall += Number.isFinite(short) ? short : Math.max(0, planned - actual);
+      } else {
+        current.counted = false;
+      }
+      bySlug.set(slug, current);
+    }
+  }
+  const lines = [...bySlug.values()].map((line) => ({
+    recipeSlug: line.recipeSlug,
+    name: line.name,
+    unit: line.unit,
+    planned: dakinisRoundQty(line.planned),
+    actual: line.counted ? dakinisRoundQty(line.actual) : null,
+    shortfall: line.counted ? dakinisRoundQty(line.shortfall) : null
+  }));
+  return { day, lines };
+}
+
 /** Filas de carta para cartel QR (categoría Entrante → rejilla pública). */
 export const DAKINIS_FERMINA_DISH_ALLERGEN_ROWS = [
   {

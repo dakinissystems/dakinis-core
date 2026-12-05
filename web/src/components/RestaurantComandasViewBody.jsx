@@ -9,7 +9,12 @@ import {
 } from "../utils/restaurantOrderMeta.js";
 import { dakinisReadCashFloat, dakinisReadCashClose, dakinisWriteCashClose } from "../utils/restaurantCashFloat.js";
 import { dakinisTenantJsonFetch } from "../services/api.js";
-import { DAKINIS_RESTAURANT_PAYMENT_IDS, dakinisDayPurchases, dakinisDayWaste } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import {
+  DAKINIS_RESTAURANT_PAYMENT_IDS,
+  dakinisDayProduction,
+  dakinisDayPurchases,
+  dakinisDayWaste
+} from "@dakinis/shared/catalog/restaurant-kitchen.js";
 
 const STATUS_FLOW = ["nueva", "cocina", "lista", "entregada", "cancelada"];
 
@@ -21,6 +26,20 @@ function dakinisOrderSnapshotText(snapshot, t) {
     return t("fermina.orderCostSnapshot", { cost: cost.toFixed(2), margin: margin.toFixed(2) });
   }
   return t("fermina.orderCostOpen");
+}
+
+function dakinisDayProductionLine(line, t) {
+  if (line.actual == null) {
+    return t("fermina.dayCloseProductionUncounted", "{planned} {unit} {name} sin conteo", line);
+  }
+  if (Number(line.shortfall) > 0) {
+    return t(
+      "fermina.dayCloseProductionShort",
+      "{actual} de {planned} {unit} {name} ({shortfall} de menos)",
+      line
+    );
+  }
+  return t("fermina.dayCloseProductionExact", "{actual} de {planned} {unit} {name}", line);
 }
 
 function OrderCostSnapshotNote({ snapshot, t }) {
@@ -477,6 +496,7 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
   apiSessionRef.current = apiSession;
   const [waste, setWaste] = useState(null);
   const [purchases, setPurchases] = useState(null);
+  const [production, setProduction] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -505,15 +525,19 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
     async function loadDayStock() {
       const sess = apiSessionRef.current;
       if (!sessionToken || !sess?.token) return;
-      const [wasteResult, purchaseResult] = await Promise.allSettled([
+      const [wasteResult, purchaseResult, productionResult] = await Promise.allSettled([
         dakinisTenantJsonFetch("/api/tenant/restaurant/day-waste", sess, fetchOpts),
-        dakinisTenantJsonFetch("/api/tenant/restaurant/day-purchases", sess, fetchOpts)
+        dakinisTenantJsonFetch("/api/tenant/restaurant/day-purchases", sess, fetchOpts),
+        dakinisTenantJsonFetch("/api/tenant/restaurant/day-production", sess, fetchOpts)
       ]);
       if (cancelled) return;
       const wasteRows = wasteResult.status === "fulfilled" ? wasteResult.value?.data?.movements || [] : [];
       const purchaseRows = purchaseResult.status === "fulfilled" ? purchaseResult.value?.data?.movements || [] : [];
+      const productionRows =
+        productionResult.status === "fulfilled" ? productionResult.value?.data?.batches || [] : [];
       setWaste(dakinisDayWaste(wasteRows));
       setPurchases(dakinisDayPurchases(purchaseRows));
+      setProduction(dakinisDayProduction(productionRows));
     }
     loadDayStock();
     return () => {
@@ -597,6 +621,24 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
         </li>
         {purchases && purchases.lines.length > 0 ? (
           <li>{t("fermina.dayClosePurchasesCostNote", "El importe es el de la recepción, no el coste medio de ahora.")}</li>
+        ) : null}
+        <li>
+          {t("fermina.dayCloseProduction", "Producción de hoy")}:{" "}
+          <strong>
+            {production == null
+              ? "—"
+              : production.lines.length === 0
+                ? t("fermina.dayCloseProductionEmpty", "Sin producción")
+                : production.lines.map((line) => dakinisDayProductionLine(line, t)).join(", ")}
+          </strong>
+        </li>
+        {production && production.lines.length > 0 ? (
+          <li>
+            {t(
+              "fermina.dayCloseProductionNote",
+              "La diferencia no vuelve a descontar stock: el plan ya consumió los insumos."
+            )}
+          </li>
         ) : null}
       </ul>
       <form

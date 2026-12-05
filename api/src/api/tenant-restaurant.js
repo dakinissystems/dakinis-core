@@ -573,6 +573,38 @@ export async function dakinisHandleRestaurantDayPurchasesGet(req) {
   return dakinisJsonSuccess({ movements }, req.dakinisBusiness.type, dakinisMeta(req));
 }
 
+export async function dakinisHandleRestaurantDayProductionGet(req) {
+  const gate = dakinisRestaurantOnly(req.dakinisBusiness);
+  if (gate) return gate;
+  const businessId = req.dakinisBusiness.id;
+  let rows = [];
+  try {
+    rows = await dakinisQueryAll(
+      `SELECT outputs_json, created_at
+         FROM tenant_production_batches
+        WHERE business_id = ?
+        ORDER BY ${dakinisSqlOrderCreatedAtDesc("created_at")}
+        LIMIT 400`,
+      [businessId]
+    );
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+  }
+  const batches = rows.map((row) => {
+    let outputs = [];
+    try {
+      outputs = JSON.parse(row.outputs_json || "[]");
+    } catch {
+      outputs = [];
+    }
+    return {
+      createdAt: row.created_at,
+      outputs: Array.isArray(outputs) ? outputs : []
+    };
+  });
+  return dakinisJsonSuccess({ batches }, req.dakinisBusiness.type, dakinisMeta(req));
+}
+
 export async function dakinisHandleRestaurantKitchenGet(req) {
   const gate = dakinisRestaurantOnly(req.dakinisBusiness);
   if (gate) return gate;
