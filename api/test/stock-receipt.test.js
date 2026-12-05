@@ -123,3 +123,26 @@ test("a priced receipt updates the average once and a quantity-only purchase doe
     assert.equal(JSON.parse(db.prepare(`SELECT config_json FROM business WHERE id = 'biz_t'`).get().config_json).stockUnitCosts.harina, undefined);
   });
 });
+
+test("the same receipt key does not receive the goods twice", async () => {
+  await dakinisWithTempDb(async (db) => {
+    const { dakinisApplyStockPurchase } = await import("../src/api/tenant-restaurant.js");
+    const body = {
+      receiptKey: "receiptkey01",
+      lines: [{ itemSlug: "pan", quantity: 10, lineCostEur: 20 }]
+    };
+    const first = await dakinisApplyStockPurchase("biz_t", body);
+    assert.equal(first.applied[0].average, 1.5);
+    const again = await dakinisApplyStockPurchase("biz_t", body);
+    assert.deepEqual(again.applied, []);
+    assert.equal(db.prepare(`SELECT quantity FROM tenant_stock_items WHERE id = 'stk_pan'`).get().quantity, 20);
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM tenant_stock_movements`).get().n, 1);
+    assert.equal(
+      JSON.parse(db.prepare(`SELECT config_json FROM business WHERE id = 'biz_t'`).get().config_json).stockUnitCosts.pan,
+      1.5
+    );
+    const bad = await dakinisApplyStockPurchase("biz_t", { receiptKey: "short", lines: body.lines });
+    assert.equal(bad.error.status, 400);
+    assert.equal(db.prepare(`SELECT quantity FROM tenant_stock_items WHERE id = 'stk_pan'`).get().quantity, 20);
+  });
+});

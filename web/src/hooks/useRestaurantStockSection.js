@@ -183,10 +183,12 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
     setScanMessage("");
     try {
       if (itemId && dir === "in" && String(lineCostEur ?? "").trim() !== "") {
-        await dakinisTenantJsonFetch("/api/tenant/restaurant/stock/purchase", apiSession, {
+        const receiptKey = crypto.randomUUID().replace(/-/g, "");
+        const purchase = {
           ...fetchOpts,
           method: "POST",
           body: {
+            receiptKey,
             lines: [
               {
                 itemSlug: slug,
@@ -197,7 +199,13 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
               }
             ]
           }
-        });
+        };
+        try {
+          await dakinisTenantJsonFetch("/api/tenant/restaurant/stock/purchase", apiSession, purchase);
+        } catch (error) {
+          if (error?.status && error.status < 500) throw error;
+          await dakinisTenantJsonFetch("/api/tenant/restaurant/stock/purchase", apiSession, purchase);
+        }
       } else if (itemId) {
         await dakinisTenantJsonFetch("/api/tenant/restaurant/stock/move", apiSession, {
           ...fetchOpts,
