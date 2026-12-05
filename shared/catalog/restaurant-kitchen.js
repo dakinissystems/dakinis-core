@@ -799,6 +799,10 @@ export function dakinisRestaurantSalePlanFromOrderLines(lines, recipeSlugByMenuI
   for (const line of Array.isArray(lines) ? lines : []) {
     const menuId = typeof line?.menuId === "string" ? line.menuId.trim() : "";
     const qty = Number(line?.qty);
+    if (line?.prepError === true) {
+      skipped.push({ menuId: menuId || "?", qty: Number.isFinite(qty) ? qty : 0, reason: "prep_error" });
+      continue;
+    }
     if (!menuId || !Number.isFinite(qty) || qty <= 0) {
       skipped.push({ menuId: menuId || "?", qty: Number.isFinite(qty) ? qty : 0, reason: "invalid_line" });
       continue;
@@ -817,6 +821,41 @@ export function dakinisRestaurantSalePlanFromOrderLines(lines, recipeSlugByMenuI
 
   const plan = [...planMap.entries()].map(([recipeSlug, batches]) => ({ recipeSlug, batches }));
   return { plan, skipped, unresolved };
+}
+
+const DAKINIS_PREP_ERROR_OPEN = new Set(["cocina", "lista"]);
+
+/**
+ * Error de preparación de una línea que ya está en cocina y todavía no se cobró.
+ * No es una devolución: no hay cobro que devolver.
+ */
+export function dakinisPrepErrorPlan(order, lineIndex) {
+  const status = String(order?.status || "").toLowerCase();
+  if (status === "nueva") return { error: "not_started" };
+  if (!DAKINIS_PREP_ERROR_OPEN.has(status) || order?.payment || order?.costSnapshot) return { error: "closed" };
+  const lines = Array.isArray(order?.lines) ? order.lines : [];
+  const index = Number(lineIndex);
+  if (!Number.isInteger(index) || index < 0 || index >= lines.length) return { error: "line" };
+  const line = lines[index];
+  if (line?.prepError === true) return { skipped: true, reason: "already_marked" };
+  const qty = Number(line?.qty);
+  if (!Number.isFinite(qty) || qty <= 0) return { error: "line" };
+  return { ok: true, index, line };
+}
+
+export function dakinisChargeableSubtotal(lines) {
+  return (Array.isArray(lines) ? lines : []).reduce((sum, line) => {
+    if (line?.prepError === true) return sum;
+    return sum + Number(line?.qty || 0) * Number(line?.unitPrice || 0);
+  }, 0);
+}
+
+export function dakinisPrepErrorReference(orderId, lineIndex, slug) {
+  const order = String(orderId || "").trim();
+  const item = String(slug || "").trim();
+  const index = Number(lineIndex);
+  if (!order || !item || !Number.isInteger(index) || index < 0) return null;
+  return `PrepError:${order}:${index}:${item}`;
 }
 
 /** reference_id estable para movimientos de venta (idempotencia OrderPaid). */

@@ -9,6 +9,7 @@ import { dakinisApplyPriceListToLines } from "./PriceListService.js";
 import { dakinisOrderTableMove } from "@dakinis/shared/catalog/restaurant-floor.js";
 import { dakinisSoldOutLineNames } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { dakinisMenuListItems } from "./MenuService.js";
+import { dakinisApplyPrepErrorForOrder } from "./InventoryService.js";
 
 export const ENTITY_ORDER = "restaurant_order";
 export const ENTITY_INVOICE = "restaurant_invoice";
@@ -194,6 +195,9 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
 
   const current = dakinisParsePayload(row);
   const prevStatus = current.status;
+  if (body && Object.prototype.hasOwnProperty.call(body, "prepErrorLine") && body.status === undefined) {
+    return dakinisApplyPrepErrorForOrder({ businessId, orderId, lineIndex: body.prepErrorLine });
+  }
   if (prevStatus === "cancelada") {
     return {
       error: {

@@ -51,6 +51,7 @@ export default function RestaurantComandasPanels({ ctx }) {
     dakinisSettleTableOpenOrders,
     dakinisMoveOpenOrders,
     dakinisSetDishSoldOut,
+    dakinisMarkPrepError,
     channel,
     setChannel,
     customerName,
@@ -166,6 +167,7 @@ export default function RestaurantComandasPanels({ ctx }) {
             dakinisSettleTableOpenOrders={dakinisSettleTableOpenOrders}
             dakinisMoveOpenOrders={dakinisMoveOpenOrders}
             dakinisSetDishSoldOut={dakinisSetDishSoldOut}
+            dakinisMarkPrepError={dakinisMarkPrepError}
             openOrders={openOrders}
           />
         ) : null}
@@ -228,6 +230,7 @@ export default function RestaurantComandasPanels({ ctx }) {
             dakinisCreateInvoice={dakinisCreateInvoice}
             busy={busy}
             dakinisPatchStatus={dakinisPatchStatus}
+            dakinisMarkPrepError={dakinisMarkPrepError}
             setComandasView={setComandasView}
           />
         ) : null}

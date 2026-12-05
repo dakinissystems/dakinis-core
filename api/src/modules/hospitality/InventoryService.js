@@ -17,6 +17,9 @@ import {
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantSalePlanFromOrderLines,
   dakinisOrderReachedKitchen,
+  dakinisChargeableSubtotal,
+  dakinisPrepErrorPlan,
+  dakinisPrepErrorReference,
   dakinisPreviewSaleRestore,
   dakinisSaleCostSnapshot,
   dakinisSaleDeductReferenceId,
@@ -278,6 +281,112 @@ async function dakinisSaveOrderCostSnapshot(businessId, orderId, snapshot) {
     businessId
   ]);
   return true;
+}
+
+/**
+ * A line already in the kitchen was prepared wrong and has not been paid.
+ * It drops off the bill. Its recipe is wasted once. The sale deduct later skips it.
+ */
+export async function dakinisApplyPrepErrorForOrder(p) {
+  const businessId = String(p?.businessId || "").trim();
+  const orderId = String(p?.orderId || "").trim();
+  const lineIndex = Number(p?.lineIndex);
+  if (!businessId || !orderId) {
+    return { error: { status: 400, code: "VALIDATION_ERROR", message: "Falta la comanda." } };
+  }
+
+  const [recipes, recipeSlugByMenuId] = await Promise.all([
+    dakinisLoadRecipes(businessId),
+    dakinisLoadMenuRecipeMap(businessId)
+  ]);
+
+  const result = await dakinisWithTransaction(async (tx) => {
+    const row = await tx.queryOne(
+      `SELECT payload FROM tenant_records WHERE id = ? AND business_id = ? AND entity = 'restaurant_order'`,
+      [orderId, businessId]
+    );
+    if (!row) {
+      return { error: { status: 404, code: "NOT_FOUND", message: "Comanda no encontrada" } };
+    }
+    let payload;
+    try {
+      payload = JSON.parse(row.payload || "{}");
+    } catch {
+      return { error: { status: 400, code: "VALIDATION_ERROR", message: "La comanda no se puede leer." } };
+    }
+    const plan = dakinisPrepErrorPlan({ id: orderId, ...payload }, lineIndex);
+    if (plan.error === "not_started") {
+      return {
+        error: {
+          status: 409,
+          code: "PREP_NOT_STARTED",
+          message: "El plato todavía no entró en cocina."
+        }
+      };
+    }
+    if (plan.error === "closed") {
+      return {
+        error: {
+          status: 409,
+          code: "ORDER_CLOSED",
+          message: "Una comanda cobrada o cerrada no registra un error de preparación."
+        }
+      };
+    }
+    if (plan.error === "line") {
+      return { error: { status: 400, code: "VALIDATION_ERROR", message: "Esa línea no está en la comanda." } };
+    }
+    if (plan.skipped) return { order: { id: orderId, ...payload }, skipped: true };
+
+    const preview = dakinisPreviewSaleDeduct(
+      { id: orderId, lines: [{ ...plan.line, prepError: false }] },
+      recipeSlugByMenuId,
+      recipes
+    );
+    for (const [slug, qty] of Object.entries(preview.needed)) {
+      if (!(qty > 0)) continue;
+      const item = await tx.queryOne(
+        `SELECT id FROM tenant_stock_items WHERE business_id = ? AND slug = ?`,
+        [businessId, slug]
+      );
+      if (!item) continue;
+      const referenceId = dakinisPrepErrorReference(orderId, plan.index, slug);
+      const id = `sm_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      const inserted = await tx.run(
+        `INSERT INTO tenant_stock_movements (id, business_id, stock_item_id, delta, reason, reference_id)
+         SELECT ?, ?, ?, ?, 'merma', ?
+         WHERE NOT EXISTS (
+           SELECT 1 FROM tenant_stock_movements WHERE business_id = ? AND reference_id = ?
+         )`,
+        [id, businessId, item.id, -qty, referenceId, businessId, referenceId]
+      );
+      if ((inserted?.changes ?? 0) < 1) continue;
+      await tx.run(
+        `UPDATE tenant_stock_items
+            SET quantity = quantity + ?, updated_at = ${dakinisSqlTimestampNow()}
+          WHERE id = ? AND business_id = ?`,
+        [-qty, item.id, businessId]
+      );
+    }
+
+    const lines = payload.lines.map((line, index) => (index === plan.index ? { ...line, prepError: true } : line));
+    const subtotal = Math.round(dakinisChargeableSubtotal(lines) * 100) / 100;
+    payload.lines = lines;
+    payload.subtotal = subtotal;
+    payload.total = Math.round((subtotal + Number(payload.tax || 0)) * 100) / 100;
+    await tx.run(`UPDATE tenant_records SET payload = ? WHERE id = ? AND business_id = ?`, [
+      JSON.stringify(payload),
+      orderId,
+      businessId
+    ]);
+    return { order: { id: orderId, ...payload } };
+  });
+
+  if (!result?.error) {
+    const { dakinisSyncLowStockToHub } = await import("../../api/tenant-restaurant.js");
+    await dakinisSyncLowStockToHub(businessId).catch(() => {});
+  }
+  return result;
 }
 
 /**

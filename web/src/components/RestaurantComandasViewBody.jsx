@@ -49,6 +49,7 @@ export function RestaurantComandasMesasView(props) {
     dakinisSettleTableOpenOrders,
     dakinisMoveOpenOrders,
     dakinisSetDishSoldOut,
+    dakinisMarkPrepError,
     openOrders = []
   } = props;
 
@@ -79,6 +80,7 @@ export function RestaurantComandasMesasView(props) {
       onSettleOpenOrders={dakinisSettleTableOpenOrders}
       onMoveOrders={dakinisMoveOpenOrders}
       onSoldOut={dakinisSetDishSoldOut}
+    onPrepError={dakinisMarkPrepError}
     />
   );
 }
@@ -349,6 +351,7 @@ export function RestaurantComandasActivasView({
   dakinisCreateInvoice,
   busy,
   dakinisPatchStatus,
+  dakinisMarkPrepError,
   setComandasView
 }) {
   const activeOrders = staffRole === "cocina" ? kitchenOrders : openOrders;
@@ -379,9 +382,27 @@ export function RestaurantComandasActivasView({
                 {staffRole !== "cocina" ? ` · ${new Date(o.createdAt).toLocaleString(dateLocale)}` : null}
               </p>
               <ul>
-                {o.lines?.map((l) => (
-                  <li key={l.menuId || `${l.name}-${l.qty}-${l.unitPrice}`}>
-                    {l.qty}× {l.name} ({(l.qty * l.unitPrice).toFixed(2)} €)
+                {o.lines?.map((l, idx) => (
+                  <li key={`${o.id}-${idx}`}>
+                    {l.qty}× {l.name}{" "}
+                    {l.prepError ? (
+                      t("restaurant.prepError")
+                    ) : (
+                      <>
+                        ({(l.qty * l.unitPrice).toFixed(2)} €)
+                        {(o.status === "cocina" || o.status === "lista") && !o.payment && !o.costSnapshot ? (
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            style={{ marginLeft: "0.5rem" }}
+                            disabled={busy}
+                            onClick={() => dakinisMarkPrepError?.(o.id, idx)}
+                          >
+                            {t("restaurant.prepErrorMark")}
+                          </button>
+                        ) : null}
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
