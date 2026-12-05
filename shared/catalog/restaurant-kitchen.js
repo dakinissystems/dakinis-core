@@ -925,11 +925,27 @@ export function dakinisSaleCostSnapshot(input) {
 }
 
 export const DAKINIS_REORDER_WINDOW_DAYS = 7;
+export const DAKINIS_DAY_STOCK_LIMIT = 400;
+export const DAKINIS_MOVEMENT_HINT_LIMIT = 1000;
 
 export function dakinisParseTimestamp(value) {
   const raw = String(value || "").trim();
   if (!raw) return NaN;
   return Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T"));
+}
+
+/** El lote leído llenó el tope y el más antiguo sigue dentro de la ventana: faltan filas. */
+export function dakinisFetchTruncated(rows, fromMs, limit) {
+  const list = Array.isArray(rows) ? rows : [];
+  const cap = Number(limit);
+  if (!Number.isFinite(cap) || cap <= 0 || list.length < cap) return false;
+  if (!Number.isFinite(fromMs)) return false;
+  let oldest = Infinity;
+  for (const row of list) {
+    const at = dakinisParseTimestamp(row?.createdAt ?? row?.created_at);
+    if (Number.isFinite(at) && at < oldest) oldest = at;
+  }
+  return Number.isFinite(oldest) && oldest >= fromMs;
 }
 
 function dakinisRoundQty(value) {

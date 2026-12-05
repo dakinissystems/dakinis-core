@@ -523,6 +523,9 @@ export function RestaurantStockInventoryGrid({
     <div className="module-grid tenant-panel-grid">
       <article className="card">
         <h4>{t("kitchen.inventory")}</h4>
+        {kitchen.movementWindowTruncated ? (
+          <p className="kpi-label">{t("kitchen.reorderTruncated", "La reposición no vio todas las ventas de la ventana.")}</p>
+        ) : null}
         <InventoryIntegrity t={t} integrity={kitchen.integrity} />
         <div className="mockup-table-wrap tenant-table-scroll">
           <table className="mockup-table tenant-stock-table">

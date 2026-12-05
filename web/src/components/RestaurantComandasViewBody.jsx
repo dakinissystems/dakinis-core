@@ -10,10 +10,13 @@ import {
 import { dakinisCashFloatDateKey, dakinisReadCashFloat, dakinisReadCashClose, dakinisWriteCashClose } from "../utils/restaurantCashFloat.js";
 import { dakinisTenantJsonFetch } from "../services/api.js";
 import {
+  DAKINIS_DAY_STOCK_LIMIT,
   DAKINIS_RESTAURANT_PAYMENT_IDS,
   dakinisDayProduction,
   dakinisDayPurchases,
-  dakinisDayWaste
+  dakinisDayWaste,
+  dakinisFetchTruncated,
+  dakinisLocalDayBounds
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 
 const STATUS_FLOW = ["nueva", "cocina", "lista", "entregada", "cancelada"];
@@ -497,6 +500,7 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
   const [waste, setWaste] = useState(null);
   const [purchases, setPurchases] = useState(null);
   const [production, setProduction] = useState(null);
+  const [stockTruncated, setStockTruncated] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -538,6 +542,18 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
       setWaste(dakinisDayWaste(wasteRows));
       setPurchases(dakinisDayPurchases(purchaseRows));
       setProduction(dakinisDayProduction(productionRows));
+      const bounds = dakinisLocalDayBounds(new Date());
+      const from = bounds ? Date.parse(bounds.from) : NaN;
+      const wasteLimit = Number(wasteResult.status === "fulfilled" ? wasteResult.value?.data?.limit : 0) || DAKINIS_DAY_STOCK_LIMIT;
+      const purchaseLimit =
+        Number(purchaseResult.status === "fulfilled" ? purchaseResult.value?.data?.limit : 0) || DAKINIS_DAY_STOCK_LIMIT;
+      const productionLimit =
+        Number(productionResult.status === "fulfilled" ? productionResult.value?.data?.limit : 0) || DAKINIS_DAY_STOCK_LIMIT;
+      setStockTruncated(
+        dakinisFetchTruncated(wasteRows, from, wasteLimit) ||
+          dakinisFetchTruncated(purchaseRows, from, purchaseLimit) ||
+          dakinisFetchTruncated(productionRows, from, productionLimit)
+      );
     }
     loadDayStock();
     return () => {
@@ -559,6 +575,11 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
         </span>
         {dayClose.truncated ? (
           <span className="mockup-badge">{t("fermina.dayCloseTruncated", "El cierre no vio todas las comandas de hoy.")}</span>
+        ) : null}
+        {stockTruncated ? (
+          <span className="mockup-badge">
+            {t("fermina.dayCloseStockTruncated", "El cierre no vio todos los movimientos de hoy.")}
+          </span>
         ) : null}
       </div>
       <p className="lead" style={{ fontSize: "0.9rem", marginTop: 0 }}>
