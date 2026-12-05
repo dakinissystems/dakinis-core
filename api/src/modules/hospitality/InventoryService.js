@@ -11,14 +11,16 @@
 
 import { randomUUID } from "node:crypto";
 import { dakinisSqlTimestampNow } from "../../db/dialect.js";
-import { dakinisQueryAll, dakinisQueryOne, dakinisWithTransaction } from "../../db/query.js";
+import { dakinisQueryAll, dakinisQueryOne, dakinisRun, dakinisWithTransaction } from "../../db/query.js";
 import {
   dakinisMenuMetaRecipeSlug,
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantSalePlanFromOrderLines,
   dakinisOrderReachedKitchen,
   dakinisPreviewSaleRestore,
-  dakinisSaleDeductReferenceId
+  dakinisSaleCostSnapshot,
+  dakinisSaleDeductReferenceId,
+  dakinisStockUnitCostsFromConfig
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import {
   DAKINIS_HOSPITALITY_EVENTS,
@@ -198,6 +200,17 @@ export async function dakinisApplySaleDeductForOrder(p) {
     };
   }
 
+  const unitCostBySlug = await dakinisLoadStockUnitCosts(businessId);
+  const costSnapshot = dakinisSaleCostSnapshot({
+    at: new Date().toISOString(),
+    plan: preview.plan,
+    recipes,
+    unitCostBySlug,
+    priceEur: order.total,
+    complete: preview.unresolved.length === 0 && preview.skipped.length === 0
+  });
+  await dakinisSaveOrderCostSnapshot(businessId, orderId, costSnapshot);
+
   const { dakinisAdjustStock } = await import("../../api/tenant-restaurant.js");
   const stockBySlug = await dakinisQueryAll(
     `SELECT id, slug FROM tenant_stock_items WHERE business_id = ?`,
@@ -227,9 +240,44 @@ export async function dakinisApplySaleDeductForOrder(p) {
     mode,
     referenceId,
     applied,
+    costSnapshot,
     unresolved: preview.unresolved,
     skipped: preview.skipped
   };
+}
+
+async function dakinisLoadStockUnitCosts(businessId) {
+  const biz = await dakinisQueryOne(`SELECT config_json FROM business WHERE id = ?`, [businessId]);
+  let config = {};
+  try {
+    config = JSON.parse(biz?.config_json || "{}");
+  } catch {
+    config = {};
+  }
+  return dakinisStockUnitCostsFromConfig(config);
+}
+
+/** Primera foto gana. Un cobro repetido no recalcula el margen con el coste de después. */
+async function dakinisSaveOrderCostSnapshot(businessId, orderId, snapshot) {
+  const row = await dakinisQueryOne(
+    `SELECT payload FROM tenant_records WHERE id = ? AND business_id = ? AND entity = 'restaurant_order'`,
+    [orderId, businessId]
+  );
+  if (!row) return false;
+  let payload;
+  try {
+    payload = JSON.parse(row.payload || "{}");
+  } catch {
+    return false;
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.costSnapshot) return false;
+  payload.costSnapshot = snapshot;
+  await dakinisRun(`UPDATE tenant_records SET payload = ? WHERE id = ? AND business_id = ?`, [
+    JSON.stringify(payload),
+    orderId,
+    businessId
+  ]);
+  return true;
 }
 
 /**
