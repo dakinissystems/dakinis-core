@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  dakinisDishFoodCostFields,
   dakinisPutStockUnitCost,
   dakinisRestaurantPlanCost,
   dakinisStockUnitCostsFromConfig
@@ -30,6 +31,15 @@ test("plan cost stays uncalculated when an ingredient has no cost", () => {
   assert.equal(partial.ok, false);
   assert.equal(partial.total, null);
   assert.deepEqual(partial.missing, ["chorizo"]);
+});
+
+test("one menu unit costs one recipe batch", () => {
+  const recipe = recipes[0];
+  const known = dakinisDishFoodCostFields(recipe, { "pan-choripan": 0.4, chorizo: 1.25 }, { chorizo: "Chorizo" });
+  assert.equal(known.foodCostEur, 1.65);
+  const partial = dakinisDishFoodCostFields(recipe, { "pan-choripan": 0.4 }, { chorizo: "Chorizo" });
+  assert.deepEqual(partial.foodCostMissing, ["Chorizo"]);
+  assert.deepEqual(dakinisDishFoodCostFields(null, {}, {}), { recipeUnknown: true });
 });
 
 test("zero is a stored cost; negative, blank and unsafe keys are dropped", () => {

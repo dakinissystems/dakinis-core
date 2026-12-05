@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { dakinisSqlInsertIgnore } from "../../db/dialect.js";
 import { dakinisQueryAll, dakinisQueryOne, dakinisRun } from "../../db/query.js";
 import { dakinisSlugFromName } from "@dakinis/shared/catalog/stock-barcodes.js";
-import { dakinisMenuMetaRecipeSlug } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import {
+  dakinisDishFoodCostFields,
+  dakinisMenuMetaRecipeSlug,
+  dakinisStockUnitCostsFromConfig
+} from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { DAKINIS_HOSPITALITY_EVENTS, dakinisHospitalityEmit } from "./events.js";
 import { dakinisIsMissingRelation } from "./sql-errors.js";
 
@@ -31,6 +35,45 @@ function dakinisEurToCents(priceEur) {
 
 function dakinisCentsToEur(cents) {
   return Math.round(Number(cents) || 0) / 100;
+}
+
+async function dakinisAnnotateMenuFoodCost(businessId, items) {
+  if (!items.some((item) => item.recipeSlug)) return items;
+  let recipes = [];
+  try {
+    const rows = await dakinisQueryAll(
+      `SELECT slug, name, lines_json FROM tenant_recipes WHERE business_id = ?`,
+      [businessId]
+    );
+    recipes = rows.map((row) => {
+      let lines = [];
+      try {
+        lines = JSON.parse(row.lines_json || "[]");
+      } catch {
+        lines = [];
+      }
+      return { slug: row.slug, name: row.name, lines };
+    });
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+    return items;
+  }
+  const costs = dakinisStockUnitCostsFromConfig(await dakinisLoadConfig(businessId));
+  const nameBySlug = Object.create(null);
+  try {
+    const stock = await dakinisQueryAll(
+      `SELECT slug, name FROM tenant_stock_items WHERE business_id = ?`,
+      [businessId]
+    );
+    for (const row of stock) nameBySlug[row.slug] = row.name;
+  } catch (err) {
+    if (!dakinisIsMissingRelation(err)) throw err;
+  }
+  return items.map((item) => {
+    if (!item.recipeSlug) return item;
+    const recipe = recipes.find((row) => row.slug === item.recipeSlug);
+    return { ...item, ...dakinisDishFoodCostFields(recipe, costs, nameBySlug) };
+  });
 }
 
 /** Sale-deduct link: dish → recipe via meta_json.recipeSlug. */
@@ -193,7 +236,7 @@ export async function dakinisMenuListItems(businessId) {
   }
 
   if (rows.length) {
-    return rows.map((r) => {
+    const items = rows.map((r) => {
       const item = {
         id: r.id,
         name: r.name,
@@ -212,6 +255,7 @@ export async function dakinisMenuListItems(businessId) {
       if (recipeSlug) item.recipeSlug = recipeSlug;
       return item;
     });
+    return dakinisAnnotateMenuFoodCost(businessId, items);
   }
 
   const config = await dakinisLoadConfig(businessId);

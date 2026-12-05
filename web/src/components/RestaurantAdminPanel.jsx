@@ -12,6 +12,23 @@ import InventoryLotsPanel from "./InventoryLotsPanel.jsx";
 import { dakinisNewTableAtZone } from "../utils/restaurantFloorPlan.js";
 import RestaurantFiscalPanel from "./RestaurantFiscalPanel.jsx";
 
+function dakinisFormatEur(value) {
+  return Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function dakinisFoodCostHint(t, item, rawPrice) {
+  if (item.recipeUnknown) return t("restaurant.foodCostUnknown");
+  if (Array.isArray(item.foodCostMissing) && item.foodCostMissing.length) {
+    return t("restaurant.foodCostMissing", { items: item.foodCostMissing.join(", ") });
+  }
+  if (item.foodCostEur == null) return "";
+  const costText = t("restaurant.foodCost", { amount: dakinisFormatEur(item.foodCostEur) });
+  const price = Number(String(rawPrice ?? "").replace(",", "."));
+  if (!Number.isFinite(price)) return costText;
+  const margin = Math.round((price - Number(item.foodCostEur)) * 100) / 100;
+  return `${costText} · ${t("restaurant.foodMargin", { amount: dakinisFormatEur(margin) })}`;
+}
+
 /**
  * Paneles de administración / config. Con `sections` solo se renderizan los pedidos.
  * @param {{
@@ -363,9 +380,17 @@ export default function RestaurantAdminPanel({
                     {group.items.map((item) => {
                       const raw = menuDraft[item.id] ?? "";
                       const hint = String(raw).trim() === "" ? "Sin precio" : Number(String(raw).replace(",", ".")) === 0 ? "Precio cero" : "";
+                      const foodHint = dakinisFoodCostHint(t, item, raw);
                       return (
                         <li key={item.id} style={{ display: "flex", gap: "0.75rem", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", padding: "0.45rem 0", borderTop: "1px solid var(--dakinis-border, rgba(255,255,255,0.08))" }}>
-                          <span style={{ flex: "1 1 8rem" }}>{item.nameEs || item.name}</span>
+                          <span style={{ flex: "1 1 8rem" }}>
+                            {item.nameEs || item.name}
+                            {foodHint ? (
+                              <span className="kpi-label" style={{ display: "block" }}>
+                                {foodHint}
+                              </span>
+                            ) : null}
+                          </span>
                           <label className="mockup-field" style={{ margin: 0, minWidth: "9rem" }}>
                             <span className="sr-only">{t("restaurant.priceEur")}</span>
                             <input
