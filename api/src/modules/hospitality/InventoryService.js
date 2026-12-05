@@ -22,6 +22,7 @@ import {
   dakinisPrepErrorReference,
   dakinisPreviewSaleRestore,
   dakinisSaleCostSnapshot,
+  dakinisSaleCostGaps,
   dakinisSaleDeductReferenceId,
   dakinisStockUnitCostsFromConfig
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
@@ -193,16 +194,7 @@ export async function dakinisApplySaleDeductForOrder(p) {
     dakinisLoadMenuRecipeMap(businessId)
   ]);
   const preview = dakinisPreviewSaleDeduct(order, recipeSlugByMenuId, recipes);
-  if (!preview.plan.length) {
-    return {
-      skipped: true,
-      reason: "no_mapped_lines",
-      referenceId,
-      unresolved: preview.unresolved,
-      skippedLines: preview.skipped
-    };
-  }
-
+  const gaps = dakinisSaleCostGaps(preview);
   const unitCostBySlug = await dakinisLoadStockUnitCosts(businessId);
   const costSnapshot = dakinisSaleCostSnapshot({
     at: new Date().toISOString(),
@@ -210,8 +202,20 @@ export async function dakinisApplySaleDeductForOrder(p) {
     recipes,
     unitCostBySlug,
     priceEur: order.total,
-    complete: preview.unresolved.length === 0 && preview.skipped.length === 0
+    gaps
   });
+  if (!preview.plan.length) {
+    if (gaps.length) await dakinisSaveOrderCostSnapshot(businessId, orderId, costSnapshot);
+    return {
+      skipped: true,
+      reason: "no_mapped_lines",
+      referenceId,
+      unresolved: preview.unresolved,
+      skippedLines: preview.skipped,
+      costSnapshot: gaps.length ? costSnapshot : undefined
+    };
+  }
+
   await dakinisSaveOrderCostSnapshot(businessId, orderId, costSnapshot);
 
   const { dakinisAdjustStock } = await import("../../api/tenant-restaurant.js");

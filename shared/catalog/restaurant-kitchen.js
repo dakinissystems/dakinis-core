@@ -915,14 +915,15 @@ function dakinisMoney(value) {
 
 /**
  * Foto económica de una venta. Copia cantidades y costes; no apunta a la receta viva.
- * `complete` es false si alguna línea del pedido no entró en el plan: el margen queda null.
+ * `complete` es false, o `gaps` tiene líneas, si el pedido no está entero en el plan: el margen queda null.
  * @param {{
  *   at: string,
  *   plan: Array<{ recipeSlug: string, batches: number }>,
  *   recipes: Array<{ slug: string, lines?: Array<{ itemSlug?: string, quantity?: number }> }>,
  *   unitCostBySlug: Record<string, number>,
  *   priceEur: unknown,
- *   complete?: boolean
+ *   complete?: boolean,
+ *   gaps?: Array<{ reason: string, menuId?: string, qty?: number, recipeSlug?: string }>
  * }} input
  */
 export function dakinisSaleCostSnapshot(input) {
@@ -931,8 +932,21 @@ export function dakinisSaleCostSnapshot(input) {
   const estimate = dakinisRestaurantPlanCost(plan, recipes, input?.unitCostBySlug);
   const priceEur = dakinisMoney(input?.priceEur);
   const foodCostEur = estimate.total;
+  const gaps = [];
+  for (const gap of Array.isArray(input?.gaps) ? input.gaps : []) {
+    if (gap?.reason !== "unmapped" && gap?.reason !== "unknown_recipe") continue;
+    const menuId = typeof gap.menuId === "string" ? gap.menuId : "";
+    const qty = Number(gap.qty);
+    const recipeSlug = typeof gap.recipeSlug === "string" ? gap.recipeSlug : "";
+    gaps.push({
+      reason: gap.reason,
+      menuId,
+      qty: Number.isFinite(qty) ? qty : 0,
+      ...(gap.reason === "unknown_recipe" && recipeSlug ? { recipeSlug } : {})
+    });
+  }
   const marginEur =
-    input?.complete === false || foodCostEur == null || priceEur == null
+    input?.complete === false || gaps.length > 0 || foodCostEur == null || priceEur == null
       ? null
       : Math.round((priceEur - foodCostEur) * 100) / 100;
   return {
@@ -944,6 +958,7 @@ export function dakinisSaleCostSnapshot(input) {
       cost: line.cost
     })),
     missing: estimate.missing,
+    gaps,
     foodCostEur,
     priceEur,
     marginEur,
@@ -1179,6 +1194,31 @@ export function dakinisRestaurantSalePlanFromOrderLines(lines, recipeSlugByMenuI
 
   const plan = [...planMap.entries()].map(([recipeSlug, batches]) => ({ recipeSlug, batches }));
   return { plan, skipped, unresolved };
+}
+
+/** Líneas que no entran en el coste. Un error de preparación ya salió de la cuenta y no abre el margen. */
+export function dakinisSaleCostGaps(preview) {
+  const gaps = [];
+  for (const line of preview?.unresolved || []) {
+    const menuId = typeof line?.menuId === "string" ? line.menuId : "";
+    if (!menuId) continue;
+    const qty = Number(line?.qty);
+    gaps.push({ reason: "unmapped", menuId, qty: Number.isFinite(qty) ? qty : 0 });
+  }
+  for (const line of preview?.skipped || []) {
+    const reason = String(line?.reason || "");
+    if (!reason.startsWith("unknown_recipe:")) continue;
+    const menuId = typeof line?.menuId === "string" ? line.menuId : "";
+    const qty = Number(line?.qty);
+    const recipeSlug = reason.slice("unknown_recipe:".length);
+    gaps.push({
+      reason: "unknown_recipe",
+      menuId,
+      qty: Number.isFinite(qty) ? qty : 0,
+      ...(recipeSlug ? { recipeSlug } : {})
+    });
+  }
+  return gaps;
 }
 
 const DAKINIS_PREP_ERROR_OPEN = new Set(["cocina", "lista"]);
