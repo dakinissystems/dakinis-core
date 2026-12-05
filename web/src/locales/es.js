@@ -1454,7 +1454,7 @@ export default {
     inventory: "Inventario actual",
     ingredient: "Insumo",
     stock: "Stock",
-    reorderHint: "Ventas 7 días: {sold}. Reponer {suggested}.",
+    reorderHint: "Ventas {days} días: {sold}. Media {daily}/día. Reponer {suggested}.",
     wasteHint: "Mermas 7 días: {wasted}.",
     wasteMark: "Esta salida es merma",
     minimum: "Mínimo",
