@@ -1,5 +1,9 @@
-import { useState } from "react";
-import { dakinisRestaurantValidatePlan } from "@dakinis/shared/catalog/restaurant-kitchen.js";
+import { useEffect, useState } from "react";
+import {
+  dakinisRestaurantPlanCost,
+  dakinisRestaurantValidatePlan,
+  dakinisStockUnitCostNumber
+} from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import { dakinisStockDemoBarcode } from "@dakinis/shared/catalog/stock-barcodes.js";
 import RestaurantAllergenPanel from "./RestaurantAllergenPanel.jsx";
 import StockBarcodeScanner from "./StockBarcodeScanner.jsx";
@@ -356,11 +360,41 @@ export function RestaurantStockScanPanel({
   );
 }
 
+function StockUnitCostField({ item, busy, onSave, label }) {
+  const [value, setValue] = useState(item.unitCost == null ? "" : String(item.unitCost));
+  useEffect(() => {
+    setValue(item.unitCost == null ? "" : String(item.unitCost));
+  }, [item.unitCost, item.slug]);
+
+  return (
+    <input
+      type="number"
+      min="0"
+      step="0.01"
+      inputMode="decimal"
+      aria-label={label}
+      value={value}
+      disabled={busy}
+      onChange={(ev) => setValue(ev.target.value)}
+      onBlur={() => {
+        const trimmed = value.trim();
+        const next = trimmed === "" ? null : dakinisStockUnitCostNumber(trimmed);
+        if (trimmed !== "" && next == null) return;
+        const prev = item.unitCost == null ? null : dakinisStockUnitCostNumber(item.unitCost);
+        if (next === prev) return;
+        onSave(item.slug, next);
+      }}
+      style={{ width: "5.5rem" }}
+    />
+  );
+}
+
 export function RestaurantStockInventoryGrid({
   t,
   kitchen,
   busy,
   dakinisApplyDemoPurchase,
+  dakinisSaveUnitCost,
   plan,
   itemNames,
   dakinisUpdatePlanBatch,
@@ -381,6 +415,7 @@ export function RestaurantStockInventoryGrid({
                 <th>{t("kitchen.scanCodeCol")}</th>
                 <th>{t("kitchen.stock")}</th>
                 <th>{t("kitchen.minimum")}</th>
+                <th>{t("kitchen.unitCost")}</th>
               </tr>
             </thead>
             <tbody>
@@ -394,6 +429,14 @@ export function RestaurantStockInventoryGrid({
                     {dakinisStockLabel(item)}
                   </td>
                   <td data-label={t("kitchen.minimum")}>{dakinisFormatQty(item.minQuantity, item.unit)}</td>
+                  <td data-label={t("kitchen.unitCost")}>
+                    <StockUnitCostField
+                      item={item}
+                      busy={busy}
+                      onSave={dakinisSaveUnitCost}
+                      label={`${t("kitchen.unitCost")} ${item.name}`}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -450,7 +493,7 @@ export function RestaurantStockInventoryGrid({
             </label>
           </div>
         ))}
-        <ProductionAvailability kitchen={kitchen} plan={plan} itemNames={itemNames} />
+        <ProductionAvailability t={t} kitchen={kitchen} plan={plan} itemNames={itemNames} />
         <div className="tenant-action-row">
           <button type="button" className="btn btn-outline tenant-touch-btn" disabled={busy} onClick={dakinisRunSimulate}>
             {t("kitchen.simulate")}
@@ -534,7 +577,23 @@ function dakinisStockTone(item) {
   return undefined;
 }
 
-function ProductionAvailability({ kitchen, plan, itemNames }) {
+function dakinisProductionCostLabel(t, kitchen, active, itemNames) {
+  const costs = Object.create(null);
+  for (const item of kitchen?.items || []) {
+    const n = dakinisStockUnitCostNumber(item?.unitCost);
+    if (item?.slug && n != null) costs[item.slug] = n;
+  }
+  const estimate = dakinisRestaurantPlanCost(active, kitchen.recipes || [], costs);
+  if (!estimate.lines.length) return null;
+  if (!estimate.ok) {
+    const names = estimate.missing.map((slug) => itemNames[slug] || slug).join(", ");
+    return t("kitchen.estimatedCostMissing", { items: names });
+  }
+  const amount = estimate.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return t("kitchen.estimatedCost", { amount });
+}
+
+function ProductionAvailability({ t, kitchen, plan, itemNames }) {
   const active = (plan || []).filter((row) => Number(row.batches) > 0);
   if (!active.length || !kitchen?.recipes) return null;
   const validation = dakinisRestaurantValidatePlan(active, kitchen.recipes, dakinisStockBySlug(kitchen));
@@ -542,6 +601,7 @@ function ProductionAvailability({ kitchen, plan, itemNames }) {
     const available = Number(dakinisStockBySlug(kitchen)[slug] ?? 0);
     return { slug, needed, available, ok: available + 1e-6 >= needed };
   });
+  const costLabel = dakinisProductionCostLabel(t, kitchen, active, itemNames);
   return (
     <div style={{ margin: "0.5rem 0 0.75rem" }}>
       <p className="kpi-label" style={{ marginTop: 0 }}>
@@ -549,7 +609,7 @@ function ProductionAvailability({ kitchen, plan, itemNames }) {
           ? "Hay stock para estas tandas."
           : "No se puede registrar la producción: falta stock. No hay una autorización de producción excepcional."}
       </p>
-      <p className="kpi-label">Coste estimado: no calculado. Los ingredientes no tienen un coste guardado.</p>
+      {costLabel ? <p className="kpi-label">{costLabel}</p> : null}
       <table className="mockup-table">
         <thead>
           <tr>

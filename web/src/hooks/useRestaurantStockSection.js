@@ -366,6 +366,24 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
     }
   }
 
+  async function dakinisSaveUnitCost(slug, unitCost) {
+    if (!apiSession?.token || !slug) return;
+    setBusy(true);
+    setError("");
+    try {
+      await dakinisTenantJsonFetch("/api/tenant/restaurant/stock/cost", apiSession, {
+        ...fetchOpts,
+        method: "POST",
+        body: { slug, unitCost }
+      });
+      await reload(undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("kitchen.unitCostError"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function dakinisUpdatePlanBatch(recipeSlug, batches) {
     setPlan((prev) => {
       const next = prev.filter((p) => p.recipeSlug !== recipeSlug);
@@ -418,6 +436,7 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
     dakinisApplyDemoPurchase,
     dakinisRunSimulate,
     dakinisApplyProduction,
+    dakinisSaveUnitCost,
     dakinisUpdatePlanBatch,
     setBusy,
     setError

@@ -36,6 +36,7 @@ import {
   dakinisHandleRestaurantProductionSimulatePost,
   dakinisHandleRestaurantProfilePatch,
   dakinisHandleRestaurantStockItemsPost,
+  dakinisHandleRestaurantStockCostPost,
   dakinisHandleRestaurantStockMovePost,
   dakinisHandleRestaurantStockPurchasePost,
   dakinisHandleRestaurantStockScanPost,
@@ -269,6 +270,8 @@ export async function dakinisDispatch(req, rawBody, url) {
     return dakinisHandleRestaurantTableSessionPatch(req, restaurantTableSession[1], rawBody);
   if (path === "/api/tenant/restaurant/stock/items" && req.method === "POST")
     return dakinisHandleRestaurantStockItemsPost(req, rawBody);
+  if (path === "/api/tenant/restaurant/stock/cost" && req.method === "POST")
+    return dakinisHandleRestaurantStockCostPost(req, rawBody);
   if (path === "/api/tenant/restaurant/stock/move" && req.method === "POST")
     return dakinisHandleRestaurantStockMovePost(req, rawBody);
   if (path === "/api/tenant/restaurant/stock/scan" && req.method === "POST")
@@ -318,6 +321,8 @@ export async function dakinisDispatch(req, rawBody, url) {
       return dakinisHandleRestaurantTableSessionPatch(req, hospTableSession[1], rawBody);
     if (hospPath === "/api/tenant/restaurant/stock/items" && req.method === "POST")
       return dakinisHandleRestaurantStockItemsPost(req, rawBody);
+    if (hospPath === "/api/tenant/restaurant/stock/cost" && req.method === "POST")
+      return dakinisHandleRestaurantStockCostPost(req, rawBody);
     if (hospPath === "/api/tenant/restaurant/stock/move" && req.method === "POST")
       return dakinisHandleRestaurantStockMovePost(req, rawBody);
     if (hospPath === "/api/tenant/restaurant/stock/scan" && req.method === "POST")
