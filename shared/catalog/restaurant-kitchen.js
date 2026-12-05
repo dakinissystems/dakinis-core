@@ -452,6 +452,23 @@ export function dakinisRestaurantPlanCost(plan, recipes, unitCostBySlug) {
   };
 }
 
+/** Coste de un plato: 1 unidad de carta = 1 batch de su receta. */
+export function dakinisDishFoodCostFields(recipe, unitCostBySlug, nameBySlug) {
+  if (!recipe?.slug) return { recipeUnknown: true };
+  const estimate = dakinisRestaurantPlanCost(
+    [{ recipeSlug: recipe.slug, batches: 1 }],
+    [recipe],
+    unitCostBySlug
+  );
+  if (!estimate.lines.length) return { recipeUnknown: true };
+  if (!estimate.ok) {
+    return {
+      foodCostMissing: estimate.missing.map((slug) => nameBySlug?.[slug] || slug)
+    };
+  }
+  return { foodCostEur: estimate.total };
+}
+
 /**
  * Spike inventario inteligente (2026-12-04): enlace menú → receta.
  * Convención: `meta.recipeSlug` en tenant_menu_items (sin migración).
