@@ -5,7 +5,8 @@ import {
 } from "@dakinis/shared/catalog/restaurant-allergens.js";
 import {
   DAKINIS_RESTAURANT_DEFAULT_ITEMS,
-  DAKINIS_RESTAURANT_DEFAULT_RECIPES
+  DAKINIS_RESTAURANT_DEFAULT_RECIPES,
+  dakinisShouldAutoSeedKitchenStock
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 
 function dakinisNewId(prefix) {
@@ -91,6 +92,10 @@ export function dakinisEnsureRestaurantProfile(db, businessId) {
 
 export function dakinisEnsureRestaurantKitchenSeed(db, businessId) {
   dakinisEnsureRestaurantProfile(db, businessId);
+
+  const biz = db.prepare(`SELECT slug FROM business WHERE id = ?`).get(businessId);
+  // Real customers: profile only — qty=0 catalog seed creates I-7 criticals on day 0.
+  if (!dakinisShouldAutoSeedKitchenStock(biz?.slug)) return;
 
   const count = db.prepare(`SELECT COUNT(*) AS c FROM tenant_stock_items WHERE business_id = ?`).get(businessId).c;
   if (count > 0) return;

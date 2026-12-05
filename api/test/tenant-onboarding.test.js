@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   dakinisApplyOnboardingAdvance,
   dakinisResolveOnboardingTeamCount,
+  dakinisSettingsLookConfigured,
 } from "../src/api/tenant-onboarding.js";
 
 test("markComplete marca onboarding.completed", () => {
@@ -24,4 +25,19 @@ test("team count usa Hub members aunque Core solo tenga el owner", () => {
   assert.equal(dakinisResolveOnboardingTeamCount(1, 2), 2);
   assert.equal(dakinisResolveOnboardingTeamCount(3, 2), 3);
   assert.equal(dakinisResolveOnboardingTeamCount(0, 0), 1);
+});
+
+test("empresa done acepta horario / logo / WhatsApp / sucursales (form real)", () => {
+  assert.equal(dakinisSettingsLookConfigured({}), false);
+  assert.equal(dakinisSettingsLookConfigured({ settings: { timezone: "Europe/Madrid", currency: "EUR" } }), false);
+  assert.equal(dakinisSettingsLookConfigured({ settings: { businessHours: "Lun–Vie 12–16" } }), true);
+  assert.equal(dakinisSettingsLookConfigured({ settings: { logoUrl: "https://cdn.example/logo.png" } }), true);
+  assert.equal(dakinisSettingsLookConfigured({ settings: { whatsappNumber: "+34600000000" } }), true);
+  assert.equal(
+    dakinisSettingsLookConfigured({
+      branches: [{ id: "br_1", name: "Centro", slug: "centro" }],
+    }),
+    true
+  );
+  assert.equal(dakinisSettingsLookConfigured({ settings: { businessName: "Bar Ajena" } }), true);
 });

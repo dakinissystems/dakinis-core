@@ -33,7 +33,8 @@ import {
   dakinisRestaurantMaxBatchesPerRecipe,
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantPlanOutputs,
-  dakinisRestaurantValidatePlan
+  dakinisRestaurantValidatePlan,
+  dakinisShouldAutoSeedKitchenStock
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import {
   dakinisNormalizeStockScanCode,
@@ -306,6 +307,9 @@ async function dakinisEnsureRestaurantKitchenSeedAsync(businessId) {
   await dakinisEnsureRestaurantProfileAsync(businessId);
 
   const biz = await dakinisQueryOne(`SELECT slug FROM business WHERE id = ?`, [businessId]);
+  // Real customers: profile only — empty stock until they add items (avoids I-7 qty=0 spam).
+  if (!dakinisShouldAutoSeedKitchenStock(biz?.slug)) return;
+
   const isDumpling = biz?.slug === DAKINIS_DUMPLING_HOUSE_SLUG;
   const isFermina = biz?.slug === DAKINIS_FERMINA_HOUSE_SLUG;
   const defaultItems = isFermina

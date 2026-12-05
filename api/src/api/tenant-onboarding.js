@@ -8,13 +8,25 @@ import { dakinisIsPostgresDriver } from "../db/postgres.js";
 const HUB_MEMBERS_URL = "https://hub.dakinissystems.com/admin/members";
 
 /**
- * @param {object} settings
+ * Settings form saves hours/logo/WhatsApp (not name/city). Branches live on config root.
+ * @param {object} [config]
  */
-function settingsLookConfigured(settings) {
-  if (!settings || typeof settings !== "object") return false;
+export function dakinisSettingsLookConfigured(config = {}) {
+  const settings =
+    config && typeof config === "object" && config.settings && typeof config.settings === "object"
+      ? config.settings
+      : config && typeof config === "object"
+        ? config
+        : {};
   const name = String(settings.businessName || settings.name || settings.displayName || "").trim();
   const city = String(settings.city || settings.address || "").trim();
-  return Boolean(name) || Boolean(city);
+  const hours = String(settings.businessHours || "").trim();
+  const logo = String(settings.logoUrl || "").trim();
+  const whatsapp = String(settings.whatsappNumber || "").trim();
+  const branches = Array.isArray(config?.branches)
+    ? config.branches.filter((b) => b && typeof b === "object" && String(b.name || "").trim())
+    : [];
+  return Boolean(name || city || hours || logo || whatsapp || branches.length > 0);
 }
 
 /**
@@ -135,7 +147,7 @@ export async function dakinisBuildTenantOnboarding(businessId, config = {}, busi
       id: "empresa",
       label: "Datos de la empresa",
       href: "/app/settings",
-      done: skipped.has("empresa") || settingsLookConfigured(config.settings),
+      done: skipped.has("empresa") || dakinisSettingsLookConfigured(config),
     },
     {
       id: "empleados",

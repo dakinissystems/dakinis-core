@@ -229,6 +229,23 @@ export const DAKINIS_FERMINA_DEMO_PRODUCTION = [
 
 export const DAKINIS_FERMINA_HOUSE_SLUG = "fermina-food";
 
+/** Demo / seeded houses that may receive catalog stock+recipes on first kitchen open. */
+export const DAKINIS_KITCHEN_DEMO_STOCK_SLUGS = Object.freeze([
+  "restaurante-demo",
+  DAKINIS_DUMPLING_HOUSE_SLUG,
+  DAKINIS_FERMINA_HOUSE_SLUG
+]);
+
+/**
+ * Real tenants start with an empty kitchen (profile only).
+ * Auto-inserting qty=0 stock triggers I-7 criticals and blocks day-0 trust.
+ * @param {string|null|undefined} slug
+ */
+export function dakinisShouldAutoSeedKitchenStock(slug) {
+  const s = String(slug || "").trim().toLowerCase();
+  return DAKINIS_KITCHEN_DEMO_STOCK_SLUGS.includes(s);
+}
+
 /** Canales de venta (salón, apps, etc.). */
 export const DAKINIS_RESTAURANT_CHANNEL_IDS = ["salon", "takeaway", "delivery", "glovo", "uber"];
 
