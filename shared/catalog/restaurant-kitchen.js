@@ -469,6 +469,58 @@ export function dakinisDishFoodCostFields(recipe, unitCostBySlug, nameBySlug) {
   return { foodCostEur: estimate.total };
 }
 
+export const DAKINIS_REORDER_WINDOW_DAYS = 7;
+
+export function dakinisParseTimestamp(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return NaN;
+  return Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T"));
+}
+
+function dakinisRoundQty(value) {
+  return Math.round(Number(value) * 1000) / 1000;
+}
+
+/**
+ * Reposición para cubrir el máximo entre el mínimo y las ventas de la ventana.
+ * Sin ventas no sugiere nada: el mínimo ya tiene su propia alerta.
+ * @param {Array<{ id: string, quantity: number, minQuantity?: number }>} items
+ * @param {Array<{ stockItemId: string, delta: number, reason?: string, createdAt?: string }>} movements
+ */
+export function dakinisReorderFromMovements(items, movements, opts = {}) {
+  const now = Number.isFinite(opts.now) ? opts.now : Date.now();
+  const windowDays = Number(opts.windowDays) > 0 ? Number(opts.windowDays) : DAKINIS_REORDER_WINDOW_DAYS;
+  const since = now - windowDays * 24 * 60 * 60 * 1000;
+  const soldById = new Map();
+  for (const row of movements || []) {
+    if (String(row?.reason || "") !== "venta") continue;
+    const delta = Number(row.delta);
+    if (!Number.isFinite(delta) || delta >= 0) continue;
+    const at = dakinisParseTimestamp(row.createdAt);
+    if (!Number.isFinite(at) || at < since) continue;
+    const id = String(row.stockItemId || "");
+    if (!id) continue;
+    soldById.set(id, (soldById.get(id) || 0) + Math.abs(delta));
+  }
+  const hints = Object.create(null);
+  for (const item of items || []) {
+    const sold = soldById.get(String(item?.id || ""));
+    if (!sold) continue;
+    const qty = Number(item.quantity);
+    if (!Number.isFinite(qty)) continue;
+    const min = Number(item.minQuantity);
+    const target = Math.max(Number.isFinite(min) && min > 0 ? min : 0, sold);
+    const suggested = dakinisRoundQty(target - qty);
+    if (suggested <= 0) continue;
+    hints[item.id] = {
+      windowDays,
+      sold: dakinisRoundQty(sold),
+      suggested
+    };
+  }
+  return hints;
+}
+
 /**
  * Spike inventario inteligente (2026-12-04): enlace menú → receta.
  * Convención: `meta.recipeSlug` en tenant_menu_items (sin migración).

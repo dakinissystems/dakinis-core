@@ -1454,6 +1454,7 @@ export default {
     inventory: "Inventario actual",
     ingredient: "Insumo",
     stock: "Stock",
+    reorderHint: "Ventas 7 días: {sold}. Reponer {suggested}.",
     minimum: "Mínimo",
     unitCost: "Coste/ud €",
     unitCostError: "No se pudo guardar el coste",

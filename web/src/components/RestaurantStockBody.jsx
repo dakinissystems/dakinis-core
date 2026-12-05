@@ -427,6 +427,14 @@ export function RestaurantStockInventoryGrid({
                   </td>
                   <td data-label={t("kitchen.stock")} style={dakinisStockTone(item)}>
                     {dakinisStockLabel(item)}
+                    {item.reorder ? (
+                      <span className="kpi-label" style={{ display: "block" }}>
+                        {t("kitchen.reorderHint", {
+                          sold: dakinisFormatQty(item.reorder.sold, item.unit),
+                          suggested: dakinisFormatQty(item.reorder.suggested, item.unit)
+                        })}
+                      </span>
+                    ) : null}
                   </td>
                   <td data-label={t("kitchen.minimum")}>{dakinisFormatQty(item.minQuantity, item.unit)}</td>
                   <td data-label={t("kitchen.unitCost")}>

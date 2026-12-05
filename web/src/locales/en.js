@@ -1453,6 +1453,7 @@ export default {
     inventory: "Current inventory",
     ingredient: "Ingredient",
     stock: "Stock",
+    reorderHint: "Sold in 7 days: {sold}. Reorder {suggested}.",
     minimum: "Minimum",
     unitCost: "Cost/unit €",
     unitCostError: "Could not save the cost",
