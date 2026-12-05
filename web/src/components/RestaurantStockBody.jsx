@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  dakinisPlanStockReceipt,
+  dakinisPurchaseUnitChoices,
   dakinisRestaurantPlanCost,
   dakinisRestaurantValidatePlan,
   dakinisStockUnitCostNumber
@@ -30,8 +32,24 @@ export function RestaurantStockManualForm({
   const [qty, setQty] = useState("1");
   const [direction, setDirection] = useState("in");
   const [waste, setWaste] = useState(false);
+  const [lineCost, setLineCost] = useState("");
+  const [purchaseUnit, setPurchaseUnit] = useState("");
+  const [packFactor, setPackFactor] = useState("");
   const isNew = itemId === "__new__";
   const item = (kitchen?.items || []).find((row) => row.id === itemId) || null;
+  const priced = Boolean(item) && !isNew && direction === "in" && String(lineCost).trim() !== "";
+  const receipt =
+    priced
+      ? dakinisPlanStockReceipt(
+          {
+            quantity: qty,
+            purchaseUnit: purchaseUnit || item.unit,
+            factor: packFactor,
+            lineCostEur: lineCost
+          },
+          { unit: item.unit, quantity: item.quantity, unitCost: item.unitCost }
+        )
+      : null;
   const amount = Number(qty);
   const current = item && item.quantity != null ? Number(item.quantity) : null;
   const next =
@@ -40,21 +58,34 @@ export function RestaurantStockManualForm({
         ? current - amount
         : current + amount
       : null;
-  const blocked = !Number.isFinite(amount) || amount <= 0 || (direction === "out" && next != null && next < 0);
+  const blocked =
+    !Number.isFinite(amount) || amount <= 0 || (direction === "out" && next != null && next < 0) || (priced && !receipt?.ok);
   const canSubmit = !busy && !blocked && (isNew ? name.trim() : Boolean(item));
+
+  useEffect(() => {
+    setPurchaseUnit(item?.unit || "");
+    setLineCost("");
+    setPackFactor("");
+  }, [item?.id]);
 
   async function onConfirm() {
     const ok = await dakinisApplyManualMove?.({
       itemId: isNew ? "" : itemId,
+      slug: item?.slug,
       name,
       unit: isNew ? unit : item?.unit,
       quantity: amount,
       direction: isNew ? "in" : direction,
-      waste: !isNew && direction === "out" && waste
+      waste: !isNew && direction === "out" && waste,
+      lineCostEur: priced ? lineCost : "",
+      purchaseUnit: purchaseUnit || item?.unit,
+      factor: packFactor
     });
     if (ok) {
       setQty("1");
       setWaste(false);
+      setLineCost("");
+      setPackFactor("");
       if (isNew) setName("");
     }
   }
@@ -141,10 +172,61 @@ export function RestaurantStockManualForm({
                 {t("kitchen.wasteMark")}
               </label>
             ) : null}
+            {method === "manual" && item && !isNew && direction === "in" ? (
+              <>
+                <label className="mockup-field">
+                  <span>{t("kitchen.receiptPrice")}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={lineCost}
+                    onChange={(event) => setLineCost(event.target.value)}
+                  />
+                </label>
+                <p className="kpi-label">{t("kitchen.receiptPriceHint")}</p>
+                {priced ? (
+                  <>
+                    <label className="mockup-field">
+                      <span>{t("kitchen.receiptUnit")}</span>
+                      <select value={purchaseUnit || item.unit} onChange={(event) => setPurchaseUnit(event.target.value)}>
+                        {dakinisPurchaseUnitChoices(item.unit).map((choice) => (
+                          <option key={choice} value={choice}>
+                            {choice}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="mockup-field">
+                      <span>{t("kitchen.receiptFactor")}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        inputMode="decimal"
+                        value={packFactor}
+                        placeholder="1"
+                        onChange={(event) => setPackFactor(event.target.value)}
+                      />
+                    </label>
+                    <p className="kpi-label">{t("kitchen.receiptFactorHint")}</p>
+                  </>
+                ) : null}
+              </>
+            ) : null}
             <label className="mockup-field">
               <span>
                 {t("kitchen.manualQty")}
-                {item?.unit ? ` (${item.unit})` : pendingScan?.unit ? ` (${pendingScan.unit})` : isNew ? ` (${unit})` : ""}
+                {priced
+                  ? ` (${purchaseUnit || item.unit})`
+                  : item?.unit
+                    ? ` (${item.unit})`
+                    : pendingScan?.unit
+                      ? ` (${pendingScan.unit})`
+                      : isNew
+                        ? ` (${unit})`
+                        : ""}
               </span>
               <input
                 type="number"
@@ -171,8 +253,25 @@ export function RestaurantStockManualForm({
               <p className="kpi-label">
                 {t("kitchen.manualCurrent")}: {dakinisFormatQty(item.quantity, item.unit)}
                 {" · "}
-                {t("kitchen.manualResult")}:{" "}
-                {next != null && next < 0 ? t("kitchen.manualShort") : next != null ? `${next} ${item.unit || ""}` : t("kitchen.manualUnknown")}
+                {receipt?.ok
+                  ? t("kitchen.receiptPreview", {
+                      qty: receipt.stockQty,
+                      unit: item.unit,
+                      cost: receipt.unitCost.toFixed(4),
+                      average: receipt.average.toFixed(4)
+                    })
+                  : priced
+                    ? t("kitchen.receiptRejected")
+                    : (
+                    <>
+                      {t("kitchen.manualResult")}:{" "}
+                      {next != null && next < 0
+                        ? t("kitchen.manualShort")
+                        : next != null
+                          ? `${next} ${item.unit || ""}`
+                          : t("kitchen.manualUnknown")}
+                    </>
+                  )}
               </p>
             ) : null}
             <button
@@ -484,6 +583,12 @@ export function RestaurantStockInventoryGrid({
                 {row.createdAt ? new Date(row.createdAt).toLocaleString("es-ES") : "Sin fecha"} · {row.name} ·{" "}
                 {Number(row.delta) > 0 ? "+" : ""}
                 {row.delta} {row.unit || ""} · {dakinisMovementReasonLabel(t, row.reason)}
+                {row.receipt
+                  ? ` · ${t("kitchen.receiptNote", {
+                      cost: Number(row.receipt.unitCost).toFixed(4),
+                      average: Number(row.receipt.average).toFixed(4)
+                    })}`
+                  : ""}
                 {row.actorEmail ? ` · ${row.actorEmail}` : ""}
               </li>
             ))}
@@ -624,7 +729,8 @@ function dakinisMovementReasonLabel(t, reason) {
     "entrada-manual": "kitchen.reasonIn",
     "salida-escaneo": "kitchen.reasonScanOut",
     "entrada-escaneo": "kitchen.reasonScanIn",
-    "venta-anulada": "kitchen.reasonVoid"
+    "venta-anulada": "kitchen.reasonVoid",
+    compra: "kitchen.reasonPurchase"
   }[reason];
   return key ? t(key) : reason || t("kitchen.reasonNone");
 }

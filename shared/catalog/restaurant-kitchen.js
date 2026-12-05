@@ -424,6 +424,115 @@ export function dakinisPutStockUnitCost(costs, slug, unitCost) {
   return Object.assign(Object.create(null), Object.fromEntries(next));
 }
 
+const DAKINIS_MASS_IN_G = { g: 1, kg: 1000 };
+const DAKINIS_VOLUME_IN_ML = { ml: 1, l: 1000 };
+
+function dakinisCanonicalUnit(unit) {
+  const raw = String(unit || "").trim();
+  if (raw === "L") return "l";
+  return raw;
+}
+
+/** Factor para pasar de la unidad de compra a la de stock. null si no son la misma dimensión. */
+export function dakinisStockUnitFactor(fromUnit, toUnit) {
+  const from = dakinisCanonicalUnit(fromUnit);
+  const to = dakinisCanonicalUnit(toUnit);
+  if (!from || !to) return null;
+  if (from === to) return 1;
+  if (DAKINIS_MASS_IN_G[from] && DAKINIS_MASS_IN_G[to]) return DAKINIS_MASS_IN_G[from] / DAKINIS_MASS_IN_G[to];
+  if (DAKINIS_VOLUME_IN_ML[from] && DAKINIS_VOLUME_IN_ML[to]) return DAKINIS_VOLUME_IN_ML[from] / DAKINIS_VOLUME_IN_ML[to];
+  return null;
+}
+
+/** Unidades que el formulario puede ofrecer para ese insumo. */
+export function dakinisPurchaseUnitChoices(stockUnit) {
+  const raw = String(stockUnit || "").trim() || "u";
+  const canon = dakinisCanonicalUnit(raw);
+  const group = DAKINIS_MASS_IN_G[canon] ? ["g", "kg"] : DAKINIS_VOLUME_IN_ML[canon] ? ["ml", "l"] : null;
+  if (!group) return [raw];
+  const choices = [raw];
+  for (const unit of group) {
+    if (dakinisCanonicalUnit(unit) !== canon) choices.push(unit);
+  }
+  return choices;
+}
+
+/**
+ * Medio nuevo al recibir Q a coste C.
+ * Con stock cero, negativo o sin medio previo, el coste de la recepción sustituye al medio.
+ */
+export function dakinisWeightedAverageCost({ onHand, average, receivedQty, unitCost }) {
+  const received = Number(receivedQty);
+  const cost = dakinisStockUnitCostNumber(unitCost);
+  if (!(received > 0) || cost == null || !(cost > 0)) return null;
+  const stock = Number(onHand);
+  const current = average == null || average === "" ? null : dakinisStockUnitCostNumber(average);
+  if (!(stock > 0) || current == null) return cost;
+  return dakinisStockUnitCostNumber((stock * current + received * cost) / (stock + received));
+}
+
+/**
+ * Una línea de recepción ya pasada a unidad de stock.
+ * `lineCostEur` es el importe de la línea, no el precio por unidad.
+ * Sin conversión de dimensión, `factor` es obligatorio.
+ */
+export function dakinisPlanStockReceipt(line, item) {
+  const purchaseQty = Number(line?.quantity);
+  if (!(purchaseQty > 0)) return { ok: false, error: "quantity" };
+  const stockUnit = dakinisCanonicalUnit(item?.unit);
+  if (!stockUnit) return { ok: false, error: "unit" };
+  const purchaseUnit = line?.purchaseUnit ? dakinisCanonicalUnit(line.purchaseUnit) : stockUnit;
+  const rawFactor = line?.factor == null || line?.factor === "" ? null : Number(line.factor);
+  const conversion = dakinisStockUnitFactor(purchaseUnit, stockUnit);
+  let factor = rawFactor;
+  if (conversion == null) {
+    if (factor == null || !(factor > 0)) return { ok: false, error: "factor" };
+  } else if (factor == null) {
+    factor = 1;
+  } else if (!(factor > 0)) {
+    return { ok: false, error: "factor" };
+  }
+  const stockQty = Math.round(purchaseQty * (conversion == null ? 1 : conversion) * factor * 1000) / 1000;
+  if (!(stockQty > 0)) return { ok: false, error: "quantity" };
+  const lineCost = dakinisStockUnitCostNumber(line?.lineCostEur);
+  if (lineCost == null || !(lineCost > 0)) return { ok: false, error: "cost" };
+  const unitCost = dakinisStockUnitCostNumber(lineCost / stockQty);
+  if (unitCost == null || !(unitCost > 0)) return { ok: false, error: "cost" };
+  const average = dakinisWeightedAverageCost({
+    onHand: item?.quantity,
+    average: item?.unitCost,
+    receivedQty: stockQty,
+    unitCost
+  });
+  if (average == null) return { ok: false, error: "cost" };
+  return {
+    ok: true,
+    stockQty,
+    unitCost,
+    average,
+    purchaseQty,
+    purchaseUnit,
+    factor,
+    lineCostEur: lineCost
+  };
+}
+
+export function dakinisReceiptReference(receipt) {
+  const unit = String(receipt?.purchaseUnit || "u").replace(/:/g, "");
+  return `Receipt:${receipt.unitCost}:${receipt.average}:${receipt.purchaseQty}:${unit}:${receipt.factor}`;
+}
+
+export function dakinisParseReceiptReference(referenceId) {
+  const match = /^Receipt:([^:]+):([^:]+):([^:]+):([^:]+):([^:]+)$/.exec(String(referenceId || ""));
+  if (!match) return null;
+  const unitCost = Number(match[1]);
+  const average = Number(match[2]);
+  const purchaseQty = Number(match[3]);
+  const factor = Number(match[5]);
+  if (![unitCost, average, purchaseQty, factor].every((n) => Number.isFinite(n))) return null;
+  return { unitCost, average, purchaseQty, purchaseUnit: match[4], factor };
+}
+
 /**
  * Coste de un plan de producción: cantidad de insumo × coste unitario.
  * Si falta el coste de algún insumo, total es null y `missing` lista esos slugs.

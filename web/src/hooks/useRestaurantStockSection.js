@@ -155,7 +155,7 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
     return true;
   }
 
-  async function dakinisApplyManualMove({ itemId, name, unit, quantity, direction, waste }) {
+  async function dakinisApplyManualMove({ itemId, slug, name, unit, quantity, direction, waste, lineCostEur, purchaseUnit, factor }) {
     const qty = Number(quantity);
     const dir = direction === "out" ? "out" : "in";
     if (!Number.isFinite(qty) || qty <= 0) {
@@ -181,7 +181,23 @@ export function useRestaurantStockSection({ apiSession, tenantSlugForVertical, a
     setError("");
     setScanMessage("");
     try {
-      if (itemId) {
+      if (itemId && dir === "in" && String(lineCostEur ?? "").trim() !== "") {
+        await dakinisTenantJsonFetch("/api/tenant/restaurant/stock/purchase", apiSession, {
+          ...fetchOpts,
+          method: "POST",
+          body: {
+            lines: [
+              {
+                itemSlug: slug,
+                quantity: qty,
+                purchaseUnit: purchaseUnit || unit,
+                factor: factor === "" || factor == null ? undefined : factor,
+                lineCostEur
+              }
+            ]
+          }
+        });
+      } else if (itemId) {
         await dakinisTenantJsonFetch("/api/tenant/restaurant/stock/move", apiSession, {
           ...fetchOpts,
           method: "POST",
