@@ -14,6 +14,7 @@ export default function RestaurantMesaOpsModal({
   mesaTotal,
   mesaItemCount,
   sentOrders = [],
+  otherTables = [],
   menu,
   busy,
   mesaClosePayment,
@@ -23,13 +24,15 @@ export default function RestaurantMesaOpsModal({
   onCartQtyChange,
   onSendKitchen,
   onPay,
-  onClear
+  onClear,
+  onMoveOrders
 }) {
   const dialogRef = useRef(null);
   const [query, setQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [payMethod, setPayMethod] = useState(null);
   const [tenderInput, setTenderInput] = useState("");
+  const [moveTo, setMoveTo] = useState("");
 
   const sentTotal = useMemo(
     () => sentOrders.reduce((sum, order) => sum + Number(order.total || 0), 0),
@@ -243,6 +246,30 @@ export default function RestaurantMesaOpsModal({
                 <p className="kpi-label" style={{ marginTop: "0.75rem" }}>
                   {t("restaurant.mesaOpsPedidoHint")}
                 </p>
+              ) : null}
+              {sentOrders.length > 0 && otherTables.length > 0 ? (
+                <div style={{ marginTop: "0.75rem" }}>
+                  <label className="mockup-field">
+                    <span>{t("restaurant.mesaMove")}</span>
+                    <select value={moveTo} onChange={(event) => setMoveTo(event.target.value)}>
+                      <option value="">{t("restaurant.mesaMoveChoose")}</option>
+                      {otherTables.map((tbl) => (
+                        <option key={tbl.id} value={tbl.id}>
+                          {tbl.label || tbl.id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    disabled={busy || !moveTo}
+                    onClick={() => onMoveOrders?.(sentOrders, moveTo)}
+                  >
+                    {t("restaurant.mesaMoveAction")}
+                  </button>
+                  <p className="kpi-label">{t("restaurant.mesaMoveHint")}</p>
+                </div>
               ) : null}
             </section>
           ) : (

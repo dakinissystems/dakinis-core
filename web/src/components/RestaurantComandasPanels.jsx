@@ -49,6 +49,7 @@ export default function RestaurantComandasPanels({ ctx }) {
     setMesaClosePayment,
     dakinisSubmitTableOrder,
     dakinisSettleTableOpenOrders,
+    dakinisMoveOpenOrders,
     channel,
     setChannel,
     customerName,
@@ -162,6 +163,7 @@ export default function RestaurantComandasPanels({ ctx }) {
             setMesaClosePayment={setMesaClosePayment}
             dakinisSubmitTableOrder={dakinisSubmitTableOrder}
             dakinisSettleTableOpenOrders={dakinisSettleTableOpenOrders}
+            dakinisMoveOpenOrders={dakinisMoveOpenOrders}
             openOrders={openOrders}
           />
         ) : null}
