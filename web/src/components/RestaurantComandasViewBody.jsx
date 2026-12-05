@@ -564,7 +564,7 @@ export function RestaurantComandasCierrePanel({ t, dayClose, businessId, apiSess
       <p className="lead" style={{ fontSize: "0.9rem", marginTop: 0 }}>
         {t(
           "fermina.dayCloseLead",
-          "Comandas entregadas creadas hoy. El margen usa la foto de cada cobro."
+          "Comandas entregadas hoy. El margen usa la foto de cada cobro."
         )}
       </p>
       <ul className="kpi-label" style={{ margin: "0 0 1rem", paddingLeft: "1.1rem" }}>

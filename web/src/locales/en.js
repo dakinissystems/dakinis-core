@@ -1626,7 +1626,7 @@ export default {
     statusError: "Failed to update status",
     invoiceError: "Failed to create invoice",
     dayCloseTitle: "End of day (reconciliation)",
-    dayCloseLead: "Delivered orders created today. Margin uses each payment's saved cost.",
+    dayCloseLead: "Orders delivered today. Margin uses each payment's saved cost.",
     dayCloseFood: "Food",
     dayCloseMargin: "Margin",
     dayCloseMarginIncomplete: "Margin is incomplete: an order has no cost snapshot.",

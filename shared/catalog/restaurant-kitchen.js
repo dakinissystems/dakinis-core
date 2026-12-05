@@ -321,14 +321,24 @@ export function dakinisDayWindow(fromRaw, toRaw) {
 export const DAKINIS_DAY_ORDERS_LIMIT = 2000;
 
 /**
- * Comandas cuya fecha cae en la ventana. Si el lote leído sigue dentro del día, el cierre está incompleto.
+ * Reloj del cierre: cuándo se entregó. Una comanda antigua, sin esa marca, sigue por la fecha de alta.
+ */
+export function dakinisOrderCloseAt(order) {
+  const delivered = new Date(order?.deliveredAt || "");
+  if (!Number.isNaN(delivered.getTime())) return delivered;
+  return new Date(order?.createdAt || order?.created_at || "");
+}
+
+/**
+ * Comandas cuya entrega cae en la ventana. Si el lote leído no llega a antes del día, el cierre está incompleto.
  */
 export function dakinisOrdersInWindow(orders, fromMs, toMs, fetchedCount = 0, limit = DAKINIS_DAY_ORDERS_LIMIT) {
   const kept = [];
   let oldest = Infinity;
   for (const order of Array.isArray(orders) ? orders : []) {
-    const at = new Date(order?.createdAt || order?.created_at || "").getTime();
-    if (Number.isFinite(at) && at < oldest) oldest = at;
+    const created = new Date(order?.createdAt || order?.created_at || "").getTime();
+    if (Number.isFinite(created) && created < oldest) oldest = created;
+    const at = dakinisOrderCloseAt(order).getTime();
     if (!Number.isFinite(at) || at < fromMs || at >= toMs) continue;
     kept.push(order);
   }
@@ -337,15 +347,15 @@ export function dakinisOrdersInWindow(orders, fromMs, toMs, fetchedCount = 0, li
 }
 
 /**
- * Cierre del día de calendario local: comandas entregadas creadas ese día.
+ * Cierre del día de calendario local: comandas entregadas ese día.
  * El margen solo cuadra si cada una tiene foto con foodCostEur y marginEur.
  */
 export function dakinisDayCloseFigures(orders, now = new Date()) {
   const day = dakinisLocalDayKey(now);
   const closed = (Array.isArray(orders) ? orders : []).filter((order) => {
     if (String(order?.status || "").toLowerCase() !== "entregada") return false;
-    const created = new Date(order?.createdAt || order?.created_at || "");
-    return !Number.isNaN(created.getTime()) && dakinisLocalDayKey(created) === day;
+    const at = dakinisOrderCloseAt(order);
+    return !Number.isNaN(at.getTime()) && dakinisLocalDayKey(at) === day;
   });
   let grandTotal = 0;
   let foodCostEur = 0;
