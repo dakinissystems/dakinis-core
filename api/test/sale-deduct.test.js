@@ -6,11 +6,14 @@ import {
   dakinisPreviewSaleDeduct
 } from "../src/modules/hospitality/InventoryService.js";
 
-test("saleDeductMode defaults to off", () => {
-  assert.equal(dakinisNormalizeSaleDeductMode(undefined), "off");
+test("saleDeductMode unset defaults to soft (real customers)", () => {
+  assert.equal(dakinisNormalizeSaleDeductMode(undefined), "soft");
+  assert.equal(dakinisNormalizeSaleDeductMode(""), "soft");
   assert.equal(dakinisNormalizeSaleDeductMode("SOFT"), "soft");
   assert.equal(dakinisNormalizeSaleDeductMode("hard"), "hard");
+  assert.equal(dakinisNormalizeSaleDeductMode("off"), "off");
   assert.equal(dakinisNormalizeSaleDeductMode("nope"), "off");
+  assert.equal(dakinisNormalizeSaleDeductMode(undefined, { unsetDefault: "off" }), "off");
 });
 
 test("menu recipe map reads meta_json.recipeSlug", () => {

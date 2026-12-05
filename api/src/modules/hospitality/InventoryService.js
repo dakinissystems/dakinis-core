@@ -2,9 +2,9 @@
  * InventoryService — stock facade + sale deduct on OrderPaid (flagged).
  *
  * Config: business.config_json.hospitality.saleDeductMode
- *   - off (default): no-op
- *   - soft: deduct BOM even if stock goes negative; never blocks cobro
+ *   - soft (default when unset): deduct BOM even if stock goes negative; never blocks cobro
  *   - hard: reserved (same as soft for now; blocking pay needs OrderService gate)
+ *   - off: explicit no-op
  *
  * @see docs/TEMP-OPORTUNIDADES-FUNCIONALES.md §10.1
  */
@@ -28,7 +28,7 @@ export const DAKINIS_INVENTORY_SERVICE = {
 export const DAKINIS_SALE_DEDUCT_WIRE = {
   event: "OrderPaid",
   referencePrefix: "SaleDeduct:",
-  modeDefault: "off",
+  modeDefault: "soft",
   status: "wired"
 };
 
@@ -77,11 +77,15 @@ export function dakinisPreviewSaleDeduct(order, recipeSlugByMenuId, recipes) {
 
 /**
  * @param {unknown} raw
+ * @param {{ unsetDefault?: "off"|"soft"|"hard" }} [opts]
  * @returns {"off"|"soft"|"hard"}
  */
-export function dakinisNormalizeSaleDeductMode(raw) {
-  const mode = String(raw || "off").trim().toLowerCase();
-  if (mode === "soft" || mode === "hard") return mode;
+export function dakinisNormalizeSaleDeductMode(raw, opts = {}) {
+  if (raw == null || String(raw).trim() === "") {
+    return opts.unsetDefault === "off" || opts.unsetDefault === "hard" ? opts.unsetDefault : "soft";
+  }
+  const mode = String(raw).trim().toLowerCase();
+  if (mode === "soft" || mode === "hard" || mode === "off") return mode;
   return "off";
 }
 
@@ -93,7 +97,8 @@ async function dakinisLoadSaleDeductMode(businessId) {
   } catch {
     config = {};
   }
-  return dakinisNormalizeSaleDeductMode(config?.hospitality?.saleDeductMode);
+  // Unset → soft so real tenants deduct on cobro once dishes link recipeSlug.
+  return dakinisNormalizeSaleDeductMode(config?.hospitality?.saleDeductMode, { unsetDefault: "soft" });
 }
 
 async function dakinisSaleDeductAlreadyApplied(businessId, referenceId) {
