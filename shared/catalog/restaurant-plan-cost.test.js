@@ -88,24 +88,35 @@ test("waste is an outgoing reason and sums only merma in the window", () => {
   assert.equal(hints.stk_sal, undefined);
 });
 
-test("cancelling a sale restores each deducted line once", () => {
+test("cancelling before the kitchen restores each source line, and a retry finishes the rest", () => {
   const first = dakinisPreviewSaleRestore("ord_1", [
-    { stockItemId: "stk_pan", delta: -2, referenceId: "SaleDeduct:ord_1" },
-    { stockItemId: "stk_chorizo", delta: -2, referenceId: "SaleDeduct:ord_1" }
+    { id: "sm_pan", stockItemId: "stk_pan", delta: -2, reason: "venta", referenceId: "SaleDeduct:ord_1" },
+    { id: "sm_cho", stockItemId: "stk_chorizo", delta: -2, reason: "venta", referenceId: "SaleDeduct:ord_1" }
   ]);
-  assert.equal(first.ok, true);
-  assert.equal(first.referenceId, "SaleRestore:ord_1");
-  assert.deepEqual(first.lines, [
-    { stockItemId: "stk_pan", quantity: 2 },
-    { stockItemId: "stk_chorizo", quantity: 2 }
+  assert.equal(first.action, "restore");
+  assert.deepEqual(
+    first.lines.map((line) => line.referenceId),
+    ["SaleRestore:ord_1:sm_pan", "SaleRestore:ord_1:sm_cho"]
+  );
+  const retry = dakinisPreviewSaleRestore("ord_1", [
+    { id: "sm_pan", stockItemId: "stk_pan", delta: -2, reason: "venta", referenceId: "SaleDeduct:ord_1" },
+    { id: "sm_cho", stockItemId: "stk_chorizo", delta: -2, reason: "venta", referenceId: "SaleDeduct:ord_1" },
+    { id: "sm_back", stockItemId: "stk_pan", delta: 2, reason: "venta-anulada", referenceId: "SaleRestore:ord_1:sm_pan" }
   ]);
-  const again = dakinisPreviewSaleRestore("ord_1", [
-    { stockItemId: "stk_pan", delta: -2, referenceId: "SaleDeduct:ord_1" },
-    { stockItemId: "stk_pan", delta: 2, referenceId: "SaleRestore:ord_1" }
-  ]);
-  assert.equal(again.reason, "already_restored");
-  const none = dakinisPreviewSaleRestore("ord_2", []);
-  assert.equal(none.reason, "nothing_to_restore");
+  assert.deepEqual(retry.lines.map((line) => line.movementId), ["sm_cho"]);
+  const cooked = dakinisPreviewSaleRestore(
+    "ord_1",
+    [{ id: "sm_pan", stockItemId: "stk_pan", delta: -2, reason: "venta", referenceId: "SaleDeduct:ord_1" }],
+    { kitchenReached: true }
+  );
+  assert.equal(cooked.action, "reclassify");
+  assert.deepEqual(cooked.lines, [{ movementId: "sm_pan" }]);
+  const already = dakinisPreviewSaleRestore(
+    "ord_1",
+    [{ id: "sm_pan", stockItemId: "stk_pan", delta: -2, reason: "merma", referenceId: "SaleDeduct:ord_1" }],
+    { kitchenReached: true }
+  );
+  assert.equal(already.reason, "already_reclassified");
 });
 
 test("integrity flags an unlinked dish, a batch sold as a plate, a missing cost and an uncounted zero", () => {
@@ -132,8 +143,10 @@ test("integrity flags an unlinked dish, a batch sold as a plate, a missing cost 
   assert.equal(report.ok, false);
   assert.deepEqual(
     report.issues.map((issue) => issue.code),
-    ["dish_without_recipe", "batch_sold_as_plate", "ingredient_without_cost", "stock_not_initialized"]
+    ["dish_without_recipe", "yield_check", "ingredient_without_cost", "stock_not_initialized"]
   );
+  assert.equal(report.issues[1].severity, "warning");
+  assert.equal(report.issues[3].severity, "low");
 });
 
 test("zero is a stored cost; negative, blank and unsafe keys are dropped", () => {

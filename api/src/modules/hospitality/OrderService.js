@@ -178,6 +178,15 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
 
   const current = dakinisParsePayload(row);
   const prevStatus = current.status;
+  if (prevStatus === "cancelada") {
+    return {
+      error: {
+        status: 409,
+        code: "ORDER_CANCELLED",
+        message: "El pedido cancelado no se puede volver a cobrar. Crea un pedido nuevo."
+      }
+    };
+  }
   const next = {
     ...current,
     ...(body.status ? { status: body.status } : {}),
@@ -212,7 +221,8 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
     if (body.status === "lista") {
       dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.KitchenReady, { businessId, orderId });
     }
-    if (body.status === "entregada") {
+    const cancelling = body.status === "cancelada";
+    if (!cancelling && body.status === "entregada") {
       dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.Delivered, { businessId, orderId });
       dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.OrderPaid, {
         businessId,
@@ -220,7 +230,7 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
         total: next.total,
         eventId: `OrderPaid:${orderId}`
       });
-    } else if (body.paid === true) {
+    } else if (!cancelling && body.paid === true) {
       dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.OrderPaid, {
         businessId,
         orderId,
@@ -228,8 +238,12 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
         eventId: `OrderPaid:${orderId}`
       });
     }
-    if (body.status === "cancelada") {
-      dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.Cancelled, { businessId, orderId });
+    if (cancelling) {
+      dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.Cancelled, {
+        businessId,
+        orderId,
+        from: prevStatus
+      });
     }
   }
 

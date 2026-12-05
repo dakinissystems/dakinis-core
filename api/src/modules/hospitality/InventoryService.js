@@ -9,14 +9,16 @@
  * @see docs/TEMP-OPORTUNIDADES-FUNCIONALES.md §10.1
  */
 
-import { dakinisQueryAll, dakinisQueryOne } from "../../db/query.js";
+import { randomUUID } from "node:crypto";
+import { dakinisSqlTimestampNow } from "../../db/dialect.js";
+import { dakinisQueryAll, dakinisQueryOne, dakinisWithTransaction } from "../../db/query.js";
 import {
   dakinisMenuMetaRecipeSlug,
   dakinisRestaurantPlanConsumption,
   dakinisRestaurantSalePlanFromOrderLines,
+  dakinisOrderReachedKitchen,
   dakinisPreviewSaleRestore,
-  dakinisSaleDeductReferenceId,
-  dakinisSaleRestoreReferenceId
+  dakinisSaleDeductReferenceId
 } from "@dakinis/shared/catalog/restaurant-kitchen.js";
 import {
   DAKINIS_HOSPITALITY_EVENTS,
@@ -231,41 +233,75 @@ export async function dakinisApplySaleDeductForOrder(p) {
 }
 
 /**
- * Put back what SaleDeduct removed. Idempotent via SaleRestore:{orderId}.
- * @param {{ businessId: string, orderId: string }} p
+ * Cancel restores stock only if the order never reached the kitchen.
+ * After cocina/lista/entregada the sale lines are reclassified as waste, with no second deduction.
+ * Each restore points at its source movement so a retry finishes the lines still missing.
+ * @param {{ businessId: string, orderId: string, from?: string }} p
  */
 export async function dakinisApplySaleRestoreForOrder(p) {
   const businessId = String(p?.businessId || "").trim();
   const orderId = String(p?.orderId || "").trim();
   const deductRef = dakinisSaleDeductReferenceId(orderId);
-  const restoreRef = dakinisSaleRestoreReferenceId(orderId);
-  if (!businessId || !deductRef || !restoreRef) {
+  if (!businessId || !deductRef) {
     return { skipped: true, reason: "missing_ids" };
   }
 
+  const like = `SaleRestore:${orderId.replace(/[%_]/g, "")}:%`;
+  const legacyRef = `SaleRestore:${orderId}`;
   const rows = await dakinisQueryAll(
-    `SELECT stock_item_id, delta, reference_id
+    `SELECT id, stock_item_id, delta, reason, reference_id
        FROM tenant_stock_movements
-      WHERE business_id = ? AND reference_id IN (?, ?)`,
-    [businessId, deductRef, restoreRef]
+      WHERE business_id = ? AND (reference_id = ? OR reference_id = ? OR reference_id LIKE ?)`,
+    [businessId, deductRef, legacyRef, like]
   );
   const preview = dakinisPreviewSaleRestore(
     orderId,
     rows.map((row) => ({
+      id: row.id,
       stockItemId: row.stock_item_id,
       delta: row.delta,
+      reason: row.reason,
       referenceId: row.reference_id
-    }))
+    })),
+    { kitchenReached: dakinisOrderReachedKitchen(p?.from) }
   );
   if (!preview.ok) return preview;
 
-  const { dakinisAdjustStock } = await import("../../api/tenant-restaurant.js");
-  const restored = [];
-  for (const line of preview.lines) {
-    await dakinisAdjustStock(businessId, line.stockItemId, line.quantity, "venta-anulada", preview.referenceId);
-    restored.push(line);
+  if (preview.action === "reclassify") {
+    await dakinisWithTransaction(async (tx) => {
+      for (const line of preview.lines) {
+        await tx.run(
+          `UPDATE tenant_stock_movements SET reason = 'merma' WHERE id = ? AND business_id = ? AND reason <> 'merma'`,
+          [line.movementId, businessId]
+        );
+      }
+    });
+    return { ok: true, action: "reclassify", lines: preview.lines };
   }
-  return { ok: true, referenceId: preview.referenceId, restored };
+
+  const restored = [];
+  await dakinisWithTransaction(async (tx) => {
+    for (const line of preview.lines) {
+      const id = `sm_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      const inserted = await tx.run(
+        `INSERT INTO tenant_stock_movements (id, business_id, stock_item_id, delta, reason, reference_id)
+         SELECT ?, ?, ?, ?, 'venta-anulada', ?
+         WHERE NOT EXISTS (
+           SELECT 1 FROM tenant_stock_movements WHERE business_id = ? AND reference_id = ?
+         )`,
+        [id, businessId, line.stockItemId, line.quantity, line.referenceId, businessId, line.referenceId]
+      );
+      if ((inserted?.changes ?? 0) < 1) continue;
+      await tx.run(
+        `UPDATE tenant_stock_items
+            SET quantity = quantity + ?, updated_at = ${dakinisSqlTimestampNow()}
+          WHERE id = ? AND business_id = ?`,
+        [line.quantity, line.stockItemId, businessId]
+      );
+      restored.push(line);
+    }
+  });
+  return { ok: true, action: "restore", restored };
 }
 
 let saleDeductRegistered = false;
