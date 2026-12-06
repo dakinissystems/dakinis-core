@@ -71,6 +71,7 @@ import {
   dakinisHandleSupplyDeliveriesPost
 } from "./api/tenant-supply.js";
 import { dakinisHandleUsersRoute } from "./modules/users/routes.js";
+import { dakinisHandleTenantApiKeysRoute } from "./modules/tenant-api-keys/routes.js";
 import { dakinisHandleTenantsRoute } from "./modules/tenants/routes.js";
 import { dakinisHandleCrmRoute } from "./modules/crm/routes.js";
 import { dakinisHandleMessagesRoute } from "./modules/messages/routes.js";
@@ -388,6 +389,7 @@ export async function dakinisDispatch(req, rawBody, url) {
   if (payrollResult) return payrollResult;
 
   const moduleResult =
+    (await dakinisHandleTenantApiKeysRoute(req, rawBody, path)) ||
     dakinisHandleUsersRoute(req, rawBody, path) ||
     dakinisHandleTenantsRoute(req, path) ||
     dakinisHandleCrmRoute(req, rawBody, url) ||
