@@ -227,12 +227,12 @@ export async function dakinisPayrollPatchSettings(businessId, body) {
          rounding = ?, exponent = ?, allow_negative_net = ?, meta_json = ?, updated_at = CURRENT_TIMESTAMP
          WHERE business_id = ?`,
         [
-          next.enabled ? 1 : 0,
+          Boolean(next.enabled),
           next.defaultCurrency,
           next.defaultJurisdiction,
           next.rounding,
           next.exponent,
-          next.allowNegativeNet ? 1 : 0,
+          Boolean(next.allowNegativeNet),
           JSON.stringify(next.meta),
           businessId
         ]
@@ -244,12 +244,12 @@ export async function dakinisPayrollPatchSettings(businessId, body) {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           businessId,
-          next.enabled ? 1 : 0,
+          Boolean(next.enabled),
           next.defaultCurrency,
           next.defaultJurisdiction,
           next.rounding,
           next.exponent,
-          next.allowNegativeNet ? 1 : 0,
+          Boolean(next.allowNegativeNet),
           JSON.stringify(next.meta)
         ]
       );
@@ -351,8 +351,8 @@ export async function dakinisPayrollCreateComponent(businessId, body) {
       body.floorMinor ?? null,
       body.ceilingMinor ?? null,
       Number.isInteger(body.sequence) ? body.sequence : 100,
-      body.taxable === false ? 0 : 1,
-      body.reducesTaxable ? 1 : 0,
+      body.taxable !== false,
+      Boolean(body.reducesTaxable),
       effectiveFrom,
       body.effectiveTo || null,
       JSON.stringify(body.meta || {})
@@ -393,7 +393,7 @@ export async function dakinisPayrollCreateEngagement(businessId, body) {
     `INSERT INTO tenant_payroll_engagements
      (id, business_id, worker_ref, display_name, worker_kind, jurisdiction_code, currency, pay_basis,
       amount_minor, pay_frequency, proration, external_ids_json, active, meta_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       businessId,
@@ -407,6 +407,7 @@ export async function dakinisPayrollCreateEngagement(businessId, body) {
       body.payFrequency || "monthly",
       body.proration || "none",
       JSON.stringify(body.externalIds || {}),
+      true,
       JSON.stringify(body.meta || {})
     ]
   );
