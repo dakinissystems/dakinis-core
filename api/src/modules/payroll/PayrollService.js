@@ -14,6 +14,19 @@ function dakinisParseJson(raw, fallback) {
   }
 }
 
+/** PG DATE/timestamptz → YYYY-MM-DD so selectComponents string-compares cleanly. */
+function dakinisDateOnly(value) {
+  if (value == null || value === "") return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString().slice(0, 10);
+  }
+  const s = String(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+  return s;
+}
+
 function dakinisIsMissingRelation(err) {
   const msg = String(err?.message || err || "").toLowerCase();
   return (
@@ -90,8 +103,8 @@ function dakinisMapComponent(row, brackets = []) {
     sequence: Number(row.sequence ?? 100),
     taxable: row.taxable !== 0 && row.taxable !== false,
     reducesTaxable: Boolean(row.reduces_taxable),
-    effectiveFrom: row.effective_from,
-    effectiveTo: row.effective_to,
+    effectiveFrom: dakinisDateOnly(row.effective_from),
+    effectiveTo: dakinisDateOnly(row.effective_to),
     brackets: brackets.map((b) => ({
       id: b.id,
       sequence: Number(b.sequence),
@@ -130,9 +143,9 @@ function dakinisMapPeriod(row) {
     businessId: row.business_id,
     jurisdictionCode: row.jurisdiction_code || "",
     frequency: row.frequency,
-    startOn: row.start_on,
-    endOn: row.end_on,
-    payOn: row.pay_on,
+    startOn: dakinisDateOnly(row.start_on),
+    endOn: dakinisDateOnly(row.end_on),
+    payOn: dakinisDateOnly(row.pay_on),
     status: row.status
   };
 }
