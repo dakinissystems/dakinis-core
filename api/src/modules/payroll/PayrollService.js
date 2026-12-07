@@ -37,6 +37,15 @@ function dakinisIsMissingRelation(err) {
   );
 }
 
+/** PG 23505 / SQLite UNIQUE → HTTP 409 instead of 500. */
+function dakinisIsUniqueConstraint(err) {
+  const code = String(err?.code || "");
+  if (code === "23505" || code === "SQLITE_CONSTRAINT" || code === "SQLITE_CONSTRAINT_UNIQUE") {
+    return true;
+  }
+  return /unique|constraint|duplicate key/i.test(String(err?.message || err || ""));
+}
+
 function dakinisErr(status, code, message) {
   return { error: { status, code, message } };
 }
@@ -289,22 +298,29 @@ export async function dakinisPayrollCreateJurisdiction(businessId, body) {
   const currency = String(body.currency || "").trim().toUpperCase();
   if (!code || !currency) return dakinisErr(400, "VALIDATION", "code y currency son obligatorios");
   const id = dakinisNewId("pjuris");
-  await dakinisRun(
-    `INSERT INTO tenant_payroll_jurisdictions
-     (id, business_id, code, name, currency, exponent, rounding, identifier_labels_json, meta_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      businessId,
-      code,
-      String(body.name || code),
-      currency,
-      Number.isInteger(body.exponent) ? body.exponent : 2,
-      body.rounding === "half_even" ? "half_even" : "half_up",
-      JSON.stringify(body.identifierLabels || {}),
-      JSON.stringify(body.meta || {})
-    ]
-  );
+  try {
+    await dakinisRun(
+      `INSERT INTO tenant_payroll_jurisdictions
+       (id, business_id, code, name, currency, exponent, rounding, identifier_labels_json, meta_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        businessId,
+        code,
+        String(body.name || code),
+        currency,
+        Number.isInteger(body.exponent) ? body.exponent : 2,
+        body.rounding === "half_even" ? "half_even" : "half_up",
+        JSON.stringify(body.identifierLabels || {}),
+        JSON.stringify(body.meta || {})
+      ]
+    );
+  } catch (err) {
+    if (dakinisIsUniqueConstraint(err)) {
+      return dakinisErr(409, "CONFLICT", `Jurisdiction code ${code} already exists`);
+    }
+    throw err;
+  }
   const row = await dakinisQueryOne(`SELECT * FROM tenant_payroll_jurisdictions WHERE business_id = ? AND id = ?`, [
     businessId,
     id
@@ -344,33 +360,40 @@ export async function dakinisPayrollCreateComponent(businessId, body) {
   const id = dakinisNewId("pcomp");
   const jurisdictionCode = String(body.jurisdictionCode || "");
   const effectiveFrom = body.effectiveFrom || "1970-01-01";
-  await dakinisRun(
-    `INSERT INTO tenant_payroll_components
-     (id, business_id, jurisdiction_code, code, name, kind, method, party, base_code, rate_bps, amount_minor,
-      floor_minor, ceiling_minor, sequence, taxable, reduces_taxable, effective_from, effective_to, meta_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      businessId,
-      jurisdictionCode,
-      code,
-      String(body.name || code),
-      body.kind,
-      body.method,
-      body.party || "worker",
-      body.base || "gross",
-      body.rateBps ?? null,
-      body.amountMinor ?? null,
-      body.floorMinor ?? null,
-      body.ceilingMinor ?? null,
-      Number.isInteger(body.sequence) ? body.sequence : 100,
-      body.taxable !== false,
-      Boolean(body.reducesTaxable),
-      effectiveFrom,
-      body.effectiveTo || null,
-      JSON.stringify(body.meta || {})
-    ]
-  );
+  try {
+    await dakinisRun(
+      `INSERT INTO tenant_payroll_components
+       (id, business_id, jurisdiction_code, code, name, kind, method, party, base_code, rate_bps, amount_minor,
+        floor_minor, ceiling_minor, sequence, taxable, reduces_taxable, effective_from, effective_to, meta_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        businessId,
+        jurisdictionCode,
+        code,
+        String(body.name || code),
+        body.kind,
+        body.method,
+        body.party || "worker",
+        body.base || "gross",
+        body.rateBps ?? null,
+        body.amountMinor ?? null,
+        body.floorMinor ?? null,
+        body.ceilingMinor ?? null,
+        Number.isInteger(body.sequence) ? body.sequence : 100,
+        body.taxable !== false,
+        Boolean(body.reducesTaxable),
+        effectiveFrom,
+        body.effectiveTo || null,
+        JSON.stringify(body.meta || {})
+      ]
+    );
+  } catch (err) {
+    if (dakinisIsUniqueConstraint(err)) {
+      return dakinisErr(409, "CONFLICT", `Component code ${code} already exists`);
+    }
+    throw err;
+  }
   for (const [i, band] of (body.brackets || []).entries()) {
     await dakinisRun(
       `INSERT INTO tenant_payroll_brackets (id, component_id, sequence, up_to_minor, rate_bps) VALUES (?, ?, ?, ?, ?)`,
@@ -402,28 +425,35 @@ export async function dakinisPayrollCreateEngagement(businessId, body) {
     return dakinisErr(400, "VALIDATION", "workerRef, currency, payBasis y amountMinor son obligatorios");
   }
   const id = dakinisNewId("peng");
-  await dakinisRun(
-    `INSERT INTO tenant_payroll_engagements
-     (id, business_id, worker_ref, display_name, worker_kind, jurisdiction_code, currency, pay_basis,
-      amount_minor, pay_frequency, proration, external_ids_json, active, meta_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      businessId,
-      workerRef,
-      String(body.displayName || workerRef),
-      body.workerKind || "employee",
-      String(body.jurisdictionCode || "GENERIC"),
-      currency,
-      body.payBasis,
-      body.amountMinor,
-      body.payFrequency || "monthly",
-      body.proration || "none",
-      JSON.stringify(body.externalIds || {}),
-      true,
-      JSON.stringify(body.meta || {})
-    ]
-  );
+  try {
+    await dakinisRun(
+      `INSERT INTO tenant_payroll_engagements
+       (id, business_id, worker_ref, display_name, worker_kind, jurisdiction_code, currency, pay_basis,
+        amount_minor, pay_frequency, proration, external_ids_json, active, meta_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        businessId,
+        workerRef,
+        String(body.displayName || workerRef),
+        body.workerKind || "employee",
+        String(body.jurisdictionCode || "GENERIC"),
+        currency,
+        body.payBasis,
+        body.amountMinor,
+        body.payFrequency || "monthly",
+        body.proration || "none",
+        JSON.stringify(body.externalIds || {}),
+        true,
+        JSON.stringify(body.meta || {})
+      ]
+    );
+  } catch (err) {
+    if (dakinisIsUniqueConstraint(err)) {
+      return dakinisErr(409, "CONFLICT", `Engagement workerRef ${workerRef} already exists`);
+    }
+    throw err;
+  }
   const row = await dakinisQueryOne(`SELECT * FROM tenant_payroll_engagements WHERE business_id = ? AND id = ?`, [
     businessId,
     id
@@ -444,20 +474,27 @@ export async function dakinisPayrollCreatePeriod(businessId, body) {
     return dakinisErr(400, "VALIDATION", "frequency, startOn, endOn y payOn son obligatorios");
   }
   const id = dakinisNewId("pper");
-  await dakinisRun(
-    `INSERT INTO tenant_payroll_periods
-     (id, business_id, jurisdiction_code, frequency, start_on, end_on, pay_on, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`,
-    [
-      id,
-      businessId,
-      String(body.jurisdictionCode || ""),
-      body.frequency,
-      body.startOn,
-      body.endOn,
-      body.payOn
-    ]
-  );
+  try {
+    await dakinisRun(
+      `INSERT INTO tenant_payroll_periods
+       (id, business_id, jurisdiction_code, frequency, start_on, end_on, pay_on, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`,
+      [
+        id,
+        businessId,
+        String(body.jurisdictionCode || ""),
+        body.frequency,
+        body.startOn,
+        body.endOn,
+        body.payOn
+      ]
+    );
+  } catch (err) {
+    if (dakinisIsUniqueConstraint(err)) {
+      return dakinisErr(409, "CONFLICT", "Payroll period already exists for this range");
+    }
+    throw err;
+  }
   const row = await dakinisQueryOne(`SELECT * FROM tenant_payroll_periods WHERE business_id = ? AND id = ?`, [
     businessId,
     id
