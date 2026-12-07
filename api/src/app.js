@@ -72,6 +72,11 @@ import {
 } from "./api/tenant-supply.js";
 import { dakinisHandleUsersRoute } from "./modules/users/routes.js";
 import { dakinisHandleTenantApiKeysRoute } from "./modules/tenant-api-keys/routes.js";
+import {
+  dakinisHandleTenantLifecycleRoute,
+  dakinisIsTenantLifecyclePath
+} from "./modules/tenant-lifecycle/routes.js";
+import { dakinisBusinessIsWiped } from "./api/tenant-lifecycle.js";
 import { dakinisHandleTenantsRoute } from "./modules/tenants/routes.js";
 import { dakinisHandleCrmRoute } from "./modules/crm/routes.js";
 import { dakinisHandleMessagesRoute } from "./modules/messages/routes.js";
@@ -225,6 +230,17 @@ export async function dakinisDispatch(req, rawBody, url) {
   if (tenant.error) return tenant.error;
   const authError = await dakinisAuthenticateRequest(req, tenant.business);
   if (authError) return authError;
+
+  const lifecycleResult = await dakinisHandleTenantLifecycleRoute(req, rawBody, path);
+  if (lifecycleResult) return lifecycleResult;
+
+  if (dakinisBusinessIsWiped(req.dakinisBusiness) && !dakinisIsTenantLifecyclePath(path)) {
+    return dakinisJsonError(
+      410,
+      "TENANT_WIPED",
+      "Este negocio fue wiped; solo quedan export/lifecycle y retención fiscal"
+    );
+  }
 
   if (path === "/api/me" && req.method === "GET") return dakinisHandleMeRequest(req);
 
