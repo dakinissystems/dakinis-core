@@ -9,7 +9,9 @@ describe("tenant lifecycle helpers", () => {
     assert.equal(dakinisBusinessIsWiped({ config_json: "{}" }), false);
     assert.equal(
       dakinisBusinessIsWiped({
-        config_json: JSON.stringify({ lifecycle: { wipedAt: "2026-12-08T00:00:00.000Z" } })
+        config_json: JSON.stringify({
+          lifecycle: { wipedAt: "2026-12-08T00:00:00.000Z", status: "wiped" },
+        }),
       }),
       true
     );
@@ -18,6 +20,7 @@ describe("tenant lifecycle helpers", () => {
   it("matches lifecycle paths", () => {
     assert.equal(dakinisIsTenantLifecyclePath("/api/tenant/lifecycle/export"), true);
     assert.equal(dakinisIsTenantLifecyclePath("/api/tenant/lifecycle/wipe"), true);
+    assert.equal(dakinisIsTenantLifecyclePath("/api/v1/tenant/lifecycle/wipe"), true);
     assert.equal(dakinisIsTenantLifecyclePath("/api/tenant/api-keys"), false);
   });
 });
