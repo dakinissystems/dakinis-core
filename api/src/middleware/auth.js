@@ -1,4 +1,3 @@
-import { dakinisQueryOne } from "../db/query.js";
 import { dakinisJsonError } from "../api/responses.js";
 import { dakinisGetJwtSecret } from "../api/auth-tenant.js";
 import { dakinisVerifyTenantAccessToken } from "../api/jwt-verify.js";
@@ -8,6 +7,20 @@ import {
   dakinisResolvePlatformTenantClaimToBusinessId
 } from "../api/platform-user-bridge.js";
 import { dakinisResolveMasterApiKey } from "../api/master-api-key.js";
+import { dakinisFindTenantApiKey } from "../api/tenant-api-keys.js";
+import { isRevokedSession } from "../lib/revoked-sessions.js";
+import { isCoreLocalSid, localSessionOpen } from "../lib/local-sessions.js";
+
+async function dakinisRejectIfRevoked(payload) {
+  const sid = typeof payload?.sid === "string" ? payload.sid.trim() : "";
+  if (!sid) return null;
+  if (isCoreLocalSid(sid)) {
+    if (await localSessionOpen(sid)) return null;
+    return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+  }
+  if (!(await isRevokedSession(sid))) return null;
+  return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+}
 
 const DAKINIS_WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const DAKINIS_KEY_ROLE_FULL = "full-access";
@@ -49,6 +62,7 @@ export async function dakinisDecodeTenantFromJwt(req) {
   if (!token) return null;
   try {
     const payload = dakinisVerifyTenantAccessToken(token, dakinisGetJwtSecret());
+    if (await dakinisRejectIfRevoked(payload)) return { revoked: true };
     if (dakinisIsPlatformIdpPayload(payload)) {
       const claim =
         (payload.tenant && String(payload.tenant).trim()) ||
@@ -86,10 +100,7 @@ export async function dakinisAuthenticateRequest(req, business) {
         source: "DAKINIS_MASTER_API_KEY"
       };
     } else {
-      const row = await dakinisQueryOne(
-        "SELECT * FROM tenant_api_keys WHERE key_value = ? AND business_id = ?",
-        [keyString, business.id]
-      );
+      const row = await dakinisFindTenantApiKey(business.id, keyString);
       if (!row) {
         return dakinisJsonError(401, "UNAUTHORIZED", "API key invalida para este tenant");
       }
@@ -113,6 +124,9 @@ export async function dakinisAuthenticateRequest(req, business) {
   } catch {
     return dakinisJsonError(401, "UNAUTHORIZED", "JWT invalido o expirado");
   }
+
+  const revoked = await dakinisRejectIfRevoked(payload);
+  if (revoked) return revoked;
 
   let jwtIdentity;
   if (dakinisIsPlatformIdpPayload(payload)) {

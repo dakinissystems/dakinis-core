@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS tenant_api_keys (
   key_value TEXT PRIMARY KEY,
   business_id TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('full-access', 'read-only')),
+  key_hash TEXT,
+  key_prefix TEXT,
   FOREIGN KEY (business_id) REFERENCES business(id)
 );
 
@@ -35,16 +37,40 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE INDEX IF NOT EXISTS idx_users_business ON users(business_id);
 
+CREATE TABLE IF NOT EXISTS local_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS tenant_records (
   id TEXT PRIMARY KEY,
   business_id TEXT NOT NULL,
   entity TEXT NOT NULL,
   payload TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  version INTEGER NOT NULL DEFAULT 1,
   FOREIGN KEY (business_id) REFERENCES business(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_tenant_records_business_entity ON tenant_records(business_id, entity);
+
+CREATE TABLE IF NOT EXISTS tenant_record_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  record_id TEXT NOT NULL,
+  business_id TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  previous_version INTEGER,
+  new_version INTEGER,
+  previous_payload TEXT,
+  new_payload TEXT,
+  request_id TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 CREATE TABLE IF NOT EXISTS tenant_supply_deliveries (
   id TEXT PRIMARY KEY,

@@ -41,7 +41,13 @@ function dakinisLayoutEmail({ title, innerHtml, footerNote }) {
 /**
  * @param {{ to: string; subject: string; html: string; text?: string }} opts
  */
+const RECIPIENT = /^[^\s@<>]{1,64}@[^\s@<>]{1,255}\.[^\s@<>]{2,24}$/;
+
 export async function dakinisSendResendEmail({ to, subject, html, text }) {
+  const recipient = String(to || "").trim();
+  if (!recipient || /[\s,;]/.test(recipient) || !RECIPIENT.test(recipient)) {
+    return { ok: false, error: "invalid_recipient" };
+  }
   const key = String(process.env.RESEND_API_KEY || "").trim();
   if (!key) {
     return { ok: false, error: "RESEND_API_KEY not set" };
@@ -58,7 +64,7 @@ export async function dakinisSendResendEmail({ to, subject, html, text }) {
       },
       body: JSON.stringify({
         from,
-        to: [to],
+        to: [recipient],
         subject,
         html,
         ...(text ? { text } : {})
@@ -74,15 +80,13 @@ export async function dakinisSendResendEmail({ to, subject, html, text }) {
   }
 }
 
-export function dakinisOnboardingEmailHtml({ businessName, businessSlug, tempPassword, resetUrl }) {
+export function dakinisOnboardingEmailHtml({ businessName, businessSlug, resetUrl }) {
   const inner = `
     <p style="margin:0 0 16px;">Tu negocio <strong>${escapeHtml(businessName)}</strong> (<code>${escapeHtml(businessSlug)}</code>) ya está creado en Dakinis One.</p>
-    <p style="margin:0 0 16px;">Contraseña temporal:</p>
-    <p style="margin:0 0 16px;padding:12px 16px;background:#0f172a;border-radius:8px;font-family:monospace;font-size:16px;color:#5eead4;">${escapeHtml(tempPassword)}</p>
-    <p style="margin:0 0 16px;">Por seguridad, confirma el acceso y elige una contraseña nueva:</p>
-    <p style="margin:0 0 16px;"><a href="${escapeHtml(resetUrl)}" style="display:inline-block;padding:12px 20px;background:#14b8a6;color:#0f172a;border-radius:8px;text-decoration:none;font-weight:600;">Confirmar y cambiar contraseña</a></p>
+    <p style="margin:0 0 16px;">Abre este enlace para elegir tu contraseña. El correo no incluye ninguna clave:</p>
+    <p style="margin:0 0 16px;"><a href="${escapeHtml(resetUrl)}" style="display:inline-block;padding:12px 20px;background:#14b8a6;color:#0f172a;border-radius:8px;text-decoration:none;font-weight:600;">Elegir contraseña</a></p>
     <p style="margin:0;font-size:13px;color:#94a3b8;word-break:break-all;">${escapeHtml(resetUrl)}</p>
-    <p style="margin:16px 0 0;font-size:13px;color:#94a3b8;">El enlace caduca en 24 horas. También puedes iniciar sesión con la contraseña temporal y cambiarla desde Ajustes.</p>
+    <p style="margin:16px 0 0;font-size:13px;color:#94a3b8;">El enlace caduca en 24 horas. Si no pediste este acceso, ignora el correo.</p>
   `;
   return dakinisLayoutEmail({
     title: "Acceso a tu negocio en Dakinis One",

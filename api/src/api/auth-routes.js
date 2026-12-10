@@ -15,6 +15,9 @@ import {
   dakinisListOperatorTenantsForPlatformUser
 } from "./platform-user-bridge.js";
 import { dakinisPublishEvent } from "../lib/event-bus.js";
+import { authFamilyClosed } from "../lib/auth-family.js";
+import { openLocalSession, revokeLocalSession, isCoreLocalSid } from "../lib/local-sessions.js";
+import { dakinisVerifyTenantAccessToken } from "./jwt-verify.js";
 import { dakinisIsDemoAccountEmail } from "./demo-accounts.js";
 export { dakinisHandleAuthBootstrapTenant } from "./auth-bootstrap-tenant.js";
 
@@ -75,7 +78,13 @@ export async function dakinisHandleAuthLogin(rawBody) {
     return dakinisJsonError(500, "INTERNAL_ERROR", "Negocio asociado no encontrado");
   }
 
-  const token = dakinisSignUserToken(user);
+  let sid;
+  try {
+    sid = await openLocalSession(user.id);
+  } catch {
+    return dakinisJsonError(503, "SESSION_UNAVAILABLE", "No se pudo abrir la sesión");
+  }
+  const token = dakinisSignUserToken(user, { sid });
 
   const planTier = dakinisNormalizeCommercialPlan(business.plan);
   const modulesEnabled = dakinisListModulesForPlan(planTier);
@@ -108,6 +117,24 @@ export async function dakinisHandleAuthLogin(rawBody) {
     business.type,
     { businessId: business.id, businessSlug: business.slug, planTier }
   );
+}
+
+export async function dakinisHandleAuthLogout(req) {
+  const header = req?.headers?.authorization;
+  const token =
+    typeof header === "string" && header.toLowerCase().startsWith("bearer ")
+      ? header.slice(7).trim()
+      : "";
+  if (token) {
+    try {
+      const payload = dakinisVerifyTenantAccessToken(token, dakinisGetJwtSecret());
+      const sid = typeof payload?.sid === "string" ? payload.sid.trim() : "";
+      if (isCoreLocalSid(sid)) await revokeLocalSession(sid);
+    } catch {
+      /* el token ya no verifica; la sesión local no queda abierta */
+    }
+  }
+  return dakinisJsonSuccess({ revoked: true }, "custom");
 }
 
 export async function dakinisHandleMe(req) {
@@ -176,6 +203,10 @@ export async function dakinisHandleAuthTenants(req) {
     return dakinisJsonError(401, "INVALID_TOKEN", "JWT del IdP invalido o expirado");
   }
 
+  if (await authFamilyClosed(token, payload)) {
+    return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+  }
+
   const sub = String(payload?.sub || "").trim();
   if (!sub) {
     return dakinisJsonError(400, "INVALID_PLATFORM_IDENTITY", "Identidad invalida");
@@ -235,6 +266,10 @@ export async function dakinisHandleAuthExchange(req, rawBody) {
     return dakinisJsonError(401, "INVALID_TOKEN", "JWT del IdP invalido o expirado");
   }
 
+  if (await authFamilyClosed(token, payload)) {
+    return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+  }
+
   let user;
   try {
     user = await dakinisResolveCoreUserFromPlatformToken(payload, business);
@@ -261,7 +296,7 @@ export async function dakinisHandleAuthExchange(req, rawBody) {
     );
   }
 
-  const coreJwt = dakinisSignUserToken(user);
+  const coreJwt = dakinisSignUserToken(user, { sid: payload.sid });
   const planTier = dakinisNormalizeCommercialPlan(business.plan);
   const modulesEnabled = dakinisListModulesForPlan(planTier);
   const capabilities = resolveTenantCapabilities({

@@ -28,6 +28,11 @@ export function dakinisPickTenantRef({ fromJwt, fromHeader, hasBearer, isProd })
 
 export async function dakinisResolveTenant(req) {
   const jwtIdentity = await dakinisDecodeTenantFromJwt(req);
+  if (jwtIdentity?.revoked) {
+    return {
+      error: dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada")
+    };
+  }
   const fromJwt = typeof jwtIdentity?.tenantId === "string" ? jwtIdentity.tenantId.trim() : "";
   const bidHeader = req.headers[DAKINIS_BUSINESS_ID_HEADER];
   const fromHeader = typeof bidHeader === "string" ? bidHeader.trim() : "";

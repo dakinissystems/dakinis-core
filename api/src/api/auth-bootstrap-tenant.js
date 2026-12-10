@@ -22,6 +22,7 @@ import {
   dakinisInternalServiceKey,
 } from "../lib/internal-client.js";
 import { dakinisSignUserToken, dakinisGetJwtSecret } from "./auth-tenant.js";
+import { authFamilyClosed } from "../lib/auth-family.js";
 import { dakinisBusinessAuthPayload, dakinisResolveBusinessFromHeader } from "./business-context.js";
 import {
   dakinisVerifyPlatformAccessTokenOnly,
@@ -160,8 +161,8 @@ async function dakinisEnsureBootstrapWorkspace({ name, slug, ownerPlatformSub, p
   }
 }
 
-function dakinisSessionSuccess(user, business) {
-  const coreJwt = dakinisSignUserToken(user);
+function dakinisSessionSuccess(user, business, sid) {
+  const coreJwt = dakinisSignUserToken(user, { sid });
   const planTier = dakinisNormalizeCommercialPlan(business.plan);
   const modulesEnabled = dakinisListModulesForPlan(planTier);
   const capabilities = resolveTenantCapabilities({
@@ -218,6 +219,10 @@ export async function dakinisHandleAuthBootstrapTenant(req, rawBody) {
     return dakinisJsonError(401, "INVALID_TOKEN", "JWT del IdP invalido o expirado");
   }
 
+  if (await authFamilyClosed(token, payload)) {
+    return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+  }
+
   const platformSub = String(payload?.sub || "").trim();
   const email =
     typeof payload?.email === "string" ? payload.email.toLowerCase().trim() : "";
@@ -256,7 +261,7 @@ export async function dakinisHandleAuthBootstrapTenant(req, rawBody) {
         role: existingUser.role,
         source: "bootstrap_tenant_existing",
       });
-      return dakinisSessionSuccess(existingUser, existingBiz);
+      return dakinisSessionSuccess(existingUser, existingBiz, payload.sid);
     }
     return dakinisJsonError(
       409,
@@ -322,5 +327,5 @@ export async function dakinisHandleAuthBootstrapTenant(req, rawBody) {
     source: "bootstrap_tenant",
   });
 
-  return dakinisSessionSuccess(user, business);
+  return dakinisSessionSuccess(user, business, payload.sid);
 }

@@ -15,6 +15,7 @@ import {
 } from "./api/platform-routes.js";
 import {
   dakinisHandleAuthLoginRequest,
+  dakinisHandleAuthLogoutRequest,
   dakinisHandleAuthExchangeRequest,
   dakinisHandleAuthTenantsRequest,
   dakinisHandleAuthBootstrapTenantRequest,
@@ -186,6 +187,9 @@ export async function dakinisDispatch(req, rawBody, url) {
 
   if (path === "/api/auth/login" && req.method === "POST") {
     return dakinisHandleAuthLoginRequest(rawBody);
+  }
+  if (path === "/api/auth/logout" && req.method === "POST") {
+    return dakinisHandleAuthLogoutRequest(req);
   }
   if (path === "/api/auth/exchange" && req.method === "POST") {
     return dakinisHandleAuthExchangeRequest(req, rawBody);

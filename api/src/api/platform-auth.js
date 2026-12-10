@@ -2,6 +2,8 @@ import { dakinisGetJwtSecret } from "./auth-tenant.js";
 import { dakinisJsonError } from "./responses.js";
 import { dakinisVerifyTenantAccessToken } from "./jwt-verify.js";
 import { dakinisQueryOne } from "../db/query.js";
+import { isRevokedSession } from "../lib/revoked-sessions.js";
+import { isCoreLocalSid, localSessionOpen } from "../lib/local-sessions.js";
 
 function dakinisBusinessIdFromJwt(payload) {
   if (!payload || typeof payload !== "object") return "";
@@ -25,6 +27,13 @@ export async function dakinisRequirePlatformAdmin(req) {
   }
   try {
     const payload = dakinisVerifyTenantAccessToken(token, dakinisGetJwtSecret());
+    const sid = typeof payload.sid === "string" ? payload.sid.trim() : "";
+    if (sid && isCoreLocalSid(sid) && !(await localSessionOpen(sid))) {
+      return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+    }
+    if (sid && !isCoreLocalSid(sid) && (await isRevokedSession(sid))) {
+      return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+    }
     const role = typeof payload.role === "string" ? payload.role : "";
 
     if (role === "platform_admin") {

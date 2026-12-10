@@ -15,10 +15,11 @@ export function dakinisGetJwtSecret() {
   return DAKINIS_JWT_SECRET;
 }
 
-export function dakinisSignUserToken(userRow) {
+export function dakinisSignUserToken(userRow, opts = {}) {
   const issuer = process.env.JWT_CORE_ISSUER || "dakinis-core";
   const audience = process.env.JWT_CORE_AUDIENCE || "dakinis-core-api";
   const bid = String(userRow.business_id);
+  const sid = typeof opts.sid === "string" ? opts.sid.trim() : "";
   return jwt.sign(
     {
       sub: String(userRow.id),
@@ -31,7 +32,8 @@ export function dakinisSignUserToken(userRow) {
       email: userRow.email,
       permissions: [],
       iss: issuer,
-      aud: audience
+      aud: audience,
+      ...(sid ? { sid } : {})
     },
     DAKINIS_JWT_SECRET,
     { expiresIn: "7d", algorithm: "HS256" }

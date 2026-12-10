@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS business (
 CREATE TABLE IF NOT EXISTS tenant_api_keys (
   key_value TEXT PRIMARY KEY,
   business_id TEXT NOT NULL REFERENCES business(id),
-  role TEXT NOT NULL CHECK (role IN ('full-access', 'read-only'))
+  role TEXT NOT NULL CHECK (role IN ('full-access', 'read-only')),
+  key_hash TEXT,
+  key_prefix TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_tenant_api_keys_business ON tenant_api_keys(business_id);
@@ -36,15 +38,42 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE INDEX IF NOT EXISTS idx_users_business ON users(business_id);
 
+CREATE TABLE IF NOT EXISTS local_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS tenant_records (
   id TEXT PRIMARY KEY,
   business_id TEXT NOT NULL REFERENCES business(id),
   entity TEXT NOT NULL,
   payload TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  version BIGINT NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_tenant_records_business_entity ON tenant_records(business_id, entity);
+
+CREATE TABLE IF NOT EXISTS tenant_record_audit (
+  id BIGSERIAL PRIMARY KEY,
+  record_id TEXT NOT NULL,
+  business_id TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  previous_version BIGINT,
+  new_version BIGINT,
+  previous_payload JSONB,
+  new_payload JSONB,
+  request_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_tenant_record_audit_record
+  ON tenant_record_audit(business_id, record_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS tenant_supply_deliveries (
   id TEXT PRIMARY KEY,

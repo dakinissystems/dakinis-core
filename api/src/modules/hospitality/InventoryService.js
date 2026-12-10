@@ -329,7 +329,7 @@ async function dakinisLoadStockUnitCosts(businessId) {
 /** Primera foto gana. Un cobro repetido no recalcula el margen con el coste de después. */
 async function dakinisSaveOrderCostSnapshotTx(tx, businessId, orderId, snapshot) {
   const row = await tx.queryOne(
-    `SELECT payload FROM tenant_records WHERE id = ? AND business_id = ? AND entity = 'restaurant_order'`,
+    `SELECT payload, version FROM tenant_records WHERE id = ? AND business_id = ? AND entity = 'restaurant_order'`,
     [orderId, businessId]
   );
   if (!row) return false;
@@ -340,12 +340,23 @@ async function dakinisSaveOrderCostSnapshotTx(tx, businessId, orderId, snapshot)
     return false;
   }
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.costSnapshot) return false;
+  const previous = { ...payload };
   payload.costSnapshot = snapshot;
-  await tx.run(`UPDATE tenant_records SET payload = ? WHERE id = ? AND business_id = ?`, [
-    JSON.stringify(payload),
-    orderId,
-    businessId
-  ]);
+  const previousVersion = Number(row.version) || 1;
+  const now = new Date().toISOString();
+  const updated = await tx.run(
+    `UPDATE tenant_records
+     SET payload = ?, updated_at = ?, version = version + 1
+     WHERE id = ? AND business_id = ? AND entity = 'restaurant_order' AND version = ?`,
+    [JSON.stringify(payload), now, orderId, businessId, previousVersion]
+  );
+  if ((updated?.changes ?? 0) < 1) return false;
+  await tx.run(
+    `INSERT INTO tenant_record_audit
+      (record_id, business_id, entity, actor_id, action, previous_version, new_version, previous_payload, new_payload, request_id)
+     VALUES (?, ?, 'restaurant_order', 'system', 'order.cost_snapshot', ?, ?, ?, ?, NULL)`,
+    [orderId, businessId, previousVersion, previousVersion + 1, JSON.stringify(previous), JSON.stringify(payload)]
+  );
   return true;
 }
 
@@ -372,7 +383,7 @@ export async function dakinisApplyPrepErrorForOrder(p) {
 
   const result = await dakinisWithTransaction(async (tx) => {
     const row = await tx.queryOne(
-      `SELECT payload FROM tenant_records WHERE id = ? AND business_id = ? AND entity = 'restaurant_order'`,
+      `SELECT payload, version FROM tenant_records WHERE id = ? AND business_id = ? AND entity = 'restaurant_order'`,
       [orderId, businessId]
     );
     if (!row) {
@@ -384,6 +395,8 @@ export async function dakinisApplyPrepErrorForOrder(p) {
     } catch {
       return { error: { status: 400, code: "VALIDATION_ERROR", message: "La comanda no se puede leer." } };
     }
+    const previousVersion = Number(row.version) || 1;
+    const previousPayload = { ...payload };
     const plan = dakinisPrepErrorPlan({ id: orderId, ...payload }, lineIndex);
     if (plan.error === "not_started") {
       return {
@@ -444,12 +457,45 @@ export async function dakinisApplyPrepErrorForOrder(p) {
     payload.lines = lines;
     payload.subtotal = subtotal;
     payload.total = Math.round((subtotal + Number(payload.tax || 0)) * 100) / 100;
-    await tx.run(`UPDATE tenant_records SET payload = ? WHERE id = ? AND business_id = ?`, [
-      JSON.stringify(payload),
-      orderId,
-      businessId
-    ]);
-    return { order: { id: orderId, ...payload } };
+    const now = new Date().toISOString();
+    const updated = await tx.run(
+      `UPDATE tenant_records
+       SET payload = ?, updated_at = ?, version = version + 1
+       WHERE id = ? AND business_id = ? AND entity = 'restaurant_order' AND version = ?`,
+      [JSON.stringify(payload), now, orderId, businessId, previousVersion]
+    );
+    if ((updated?.changes ?? 0) < 1) {
+      return {
+        error: {
+          status: 409,
+          code: "VERSION_CONFLICT",
+          message: "Otro cambio ya guardó esta comanda. Recarga y vuelve a aplicar el tuyo."
+        }
+      };
+    }
+    await tx.run(
+      `INSERT INTO tenant_record_audit
+        (record_id, business_id, entity, actor_id, action, previous_version, new_version, previous_payload, new_payload, request_id)
+       VALUES (?, ?, 'restaurant_order', ?, 'order.prep_error', ?, ?, ?, ?, ?)`,
+      [
+        orderId,
+        businessId,
+        String(p?.actorUserId || "system"),
+        previousVersion,
+        previousVersion + 1,
+        JSON.stringify(previousPayload),
+        JSON.stringify(payload),
+        p?.requestId != null ? String(p.requestId) : null
+      ]
+    );
+    return {
+      order: {
+        id: orderId,
+        ...payload,
+        version: previousVersion + 1,
+        updatedAt: now
+      }
+    };
   });
 
   if (!result?.error) {

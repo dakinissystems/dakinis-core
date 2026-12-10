@@ -255,9 +255,17 @@ export async function dakinisHandleRestaurantOrdersPatch(req, orderId, rawBody) 
   const body = dakinisParseJson(rawBody);
   if (body === null) return dakinisJsonError(400, "INVALID_JSON", "JSON invalido");
 
-  const result = await dakinisOrdersPatch(req.dakinisBusiness.id, orderId, body);
+  const result = await dakinisOrdersPatch(req.dakinisBusiness.id, orderId, body, {
+    actorUserId: req.dakinisAuth?.userId || req.dakinisAuth?.sub || "",
+    requestId: req.dakinisRequestId || req.headers?.["x-request-id"] || null
+  });
   if (result.error) {
-    return dakinisJsonError(result.error.status, result.error.code, result.error.message);
+    return dakinisJsonError(
+      result.error.status,
+      result.error.code,
+      result.error.message,
+      result.error.details || {}
+    );
   }
 
   return dakinisJsonSuccess({ order: result.order }, req.dakinisBusiness.type, dakinisMeta(req));

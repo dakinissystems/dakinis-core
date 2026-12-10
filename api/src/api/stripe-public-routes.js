@@ -47,6 +47,9 @@ export async function dakinisHandlePublicStripeCheckoutSession(req, rawBody) {
   }
 
   const jwtIdentity = await dakinisDecodeTenantFromJwt(req);
+  if (jwtIdentity?.revoked) {
+    return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+  }
   if (!jwtIdentity?.tenantId) {
     return dakinisJsonError(401, "UNAUTHORIZED", "Authorization: Bearer con JWT de tenant requerido");
   }
@@ -103,6 +106,9 @@ export async function dakinisHandlePublicStripeSessionLookup(req, sessionId) {
   }
 
   const jwtIdentity = await dakinisDecodeTenantFromJwt(req);
+  if (jwtIdentity?.revoked) {
+    return dakinisJsonError(401, "SESSION_REVOKED", "La sesión fue cerrada");
+  }
   if (!jwtIdentity?.tenantId) {
     return dakinisJsonError(401, "UNAUTHORIZED", "Authorization: Bearer con JWT de tenant requerido");
   }

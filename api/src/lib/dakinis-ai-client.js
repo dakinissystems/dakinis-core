@@ -13,7 +13,8 @@ export function dakinisAiConfigured() {
  *   userMessage: string,
  *   context: object,
  *   heuristicTips?: object[],
- *   locale?: string
+ *   locale?: string,
+ *   actorToken?: string
  * }} params
  */
 export async function dakinisCallCoreAdvisorAi(params) {
@@ -34,8 +35,8 @@ export async function dakinisCallCoreAdvisorAi(params) {
         Authorization: `Bearer ${AI_KEY}`,
         "Content-Type": "application/json",
         "X-Dakinis-Product": "core",
-        "X-Dakinis-User-Id": String(params.userId || ""),
-        "X-Dakinis-Business-Id": String(params.businessId || "")
+        "X-Dakinis-Business-Id": String(params.businessId || ""),
+        ...(params.actorToken ? { "X-Dakinis-Actor": String(params.actorToken) } : {})
       },
       body: JSON.stringify({
         userMessage: params.userMessage,

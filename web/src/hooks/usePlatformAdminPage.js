@@ -228,26 +228,21 @@ export function usePlatformAdminPage() {
         plan: createForm.plan.trim() || "starter"
       };
       if (ownerEmail) {
+        if (ownerPassword.length < 8) {
+          setError(t("admin.ownerPasswordRequired"));
+          setSaving(false);
+          return;
+        }
         body.ownerEmail = ownerEmail;
-        if (ownerPassword) body.ownerPassword = ownerPassword;
+        body.ownerPassword = ownerPassword;
       }
       const created = await dakinisBearerJsonFetch("/api/platform/businesses", session.token, {
         method: "POST",
         body
       });
       const delivery = created?.data?.credentialsDelivery;
-      if (delivery) {
-        if (delivery.emailSent) {
-          setUserActionMsg(t("admin.credentialsEmailed", { email: delivery.email }));
-        } else if (delivery.tempPassword) {
-          setUserActionMsg(
-            t("admin.credentialsManual", {
-              email: delivery.email,
-              password: delivery.tempPassword,
-              url: delivery.resetUrl || ""
-            })
-          );
-        }
+      if (delivery?.email) {
+        setUserActionMsg(t("admin.credentialsEmailed", { email: delivery.email }));
       }
       setCreateForm((prev) => ({
         ...prev,

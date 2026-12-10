@@ -47,6 +47,47 @@ function dakinisMigrateAiUsage(db) {
   `);
 }
 
+function dakinisMigrateLocalSessionsAndRecords(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS local_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+  `);
+  const recordCols = new Set(db.prepare("PRAGMA table_info(tenant_records)").all().map((c) => c.name));
+  if (!recordCols.has("updated_at")) {
+    db.exec(`ALTER TABLE tenant_records ADD COLUMN updated_at TEXT NOT NULL DEFAULT (datetime('now'))`);
+  }
+  if (!recordCols.has("version")) {
+    db.exec(`ALTER TABLE tenant_records ADD COLUMN version INTEGER NOT NULL DEFAULT 1`);
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tenant_record_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      record_id TEXT NOT NULL,
+      business_id TEXT NOT NULL,
+      entity TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      previous_version INTEGER,
+      new_version INTEGER,
+      previous_payload TEXT,
+      new_payload TEXT,
+      request_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  const keyCols = new Set(db.prepare("PRAGMA table_info(tenant_api_keys)").all().map((c) => c.name));
+  if (!keyCols.has("key_hash")) {
+    db.exec(`ALTER TABLE tenant_api_keys ADD COLUMN key_hash TEXT`);
+  }
+  if (!keyCols.has("key_prefix")) {
+    db.exec(`ALTER TABLE tenant_api_keys ADD COLUMN key_prefix TEXT`);
+  }
+}
+
 /** Demo restaurante → Pro para probar Copilot IA en dev. */
 function dakinisMigrateDemoProPlan(db) {
   db.prepare(`UPDATE business SET plan = 'pro' WHERE slug = 'restaurante-demo' AND plan != 'pro'`).run();
@@ -307,6 +348,7 @@ function dakinisInitSqlite() {
   dakinisMigrateUsersTotp(db);
   dakinisMigratePlatformUserId(db);
   dakinisMigrateAiUsage(db);
+  dakinisMigrateLocalSessionsAndRecords(db);
   dakinisMigrateHospitalityTables(db);
   dakinisMigrateDemoProPlan(db);
   dakinisSeed(db);

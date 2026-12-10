@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { dakinisQueryAll, dakinisQueryOne, dakinisRun } from "../../db/query.js";
+import { dakinisWriteTenantRecordVersioned } from "../../lib/tenant-record-write.js";
 import {
   DAKINIS_HOSPITALITY_EVENTS,
   dakinisHospitalityEmit,
@@ -25,11 +26,53 @@ function dakinisNewId(prefix) {
 }
 
 function dakinisParsePayload(row) {
+  const version = Number(row?.version);
+  const meta = {
+    id: row.id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at || row.created_at,
+    version: Number.isFinite(version) && version > 0 ? version : 1
+  };
   try {
-    return { ...JSON.parse(row.payload || "{}"), id: row.id, createdAt: row.created_at };
+    return { ...JSON.parse(row.payload || "{}"), ...meta };
   } catch {
-    return { id: row.id, createdAt: row.created_at };
+    return meta;
   }
+}
+
+async function dakinisPersistOrderChange({
+  businessId,
+  orderId,
+  current,
+  next,
+  action,
+  actorUserId,
+  requestId
+}) {
+  const previousVersion = Number(current.version) || 1;
+  const { id: _id, createdAt: _c, updatedAt: _u, version: _v, ...previousPayload } = current;
+  const { id: __id, createdAt: __c, updatedAt: __u, version: __v, ...nextPayload } = next;
+  const written = await dakinisWriteTenantRecordVersioned({
+    businessId,
+    entity: ENTITY_ORDER,
+    recordId: orderId,
+    previousVersion,
+    previousPayload,
+    nextPayload,
+    actorId: actorUserId,
+    action,
+    requestId
+  });
+  if (written.error) return written;
+  return {
+    order: {
+      id: orderId,
+      ...nextPayload,
+      version: written.version,
+      updatedAt: written.updatedAt,
+      createdAt: current.createdAt
+    }
+  };
 }
 
 function dakinisNextNumber(rows, field) {
@@ -48,7 +91,7 @@ function dakinisSumLines(lines = []) {
 
 export async function dakinisOrdersList(businessId) {
   const rows = await dakinisQueryAll(
-    `SELECT id, payload, created_at FROM tenant_records
+    `SELECT id, payload, created_at, updated_at, version FROM tenant_records
      WHERE business_id = ? AND entity = ?
      ORDER BY created_at DESC LIMIT 80`,
     [businessId, ENTITY_ORDER]
@@ -59,7 +102,7 @@ export async function dakinisOrdersList(businessId) {
 /** Cierre del día: más allá de las 80 de la sala. No avisa al Hub. */
 export async function dakinisOrdersForWindow(businessId, fromMs, toMs) {
   const rows = await dakinisQueryAll(
-    `SELECT id, payload, created_at FROM tenant_records
+    `SELECT id, payload, created_at, updated_at, version FROM tenant_records
      WHERE business_id = ? AND entity = ?
      ORDER BY created_at DESC LIMIT ?`,
     [businessId, ENTITY_ORDER, DAKINIS_DAY_ORDERS_LIMIT]
@@ -178,14 +221,13 @@ export async function dakinisOrdersCreate(businessId, body, ctx = {}) {
   };
 
   const id = dakinisNewId("ord");
-  await dakinisRun(`INSERT INTO tenant_records (id, business_id, entity, payload) VALUES (?, ?, ?, ?)`, [
-    id,
-    businessId,
-    ENTITY_ORDER,
-    JSON.stringify(payload)
-  ]);
+  const createdAt = new Date().toISOString();
+  await dakinisRun(
+    `INSERT INTO tenant_records (id, business_id, entity, payload, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)`,
+    [id, businessId, ENTITY_ORDER, JSON.stringify(payload), createdAt]
+  );
 
-  const order = { id, ...payload, createdAt: new Date().toISOString() };
+  const order = { id, ...payload, createdAt, updatedAt: createdAt, version: 1 };
   dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.OrderCreated, {
     businessId,
     orderId: id,
@@ -197,7 +239,7 @@ export async function dakinisOrdersCreate(businessId, body, ctx = {}) {
   return { order };
 }
 
-async function dakinisApplyOrderEdit(businessId, orderId, current, edit) {
+async function dakinisApplyOrderEdit(businessId, orderId, current, edit, opts = {}) {
   const plan = dakinisOrderEditPlan(current, edit);
   if (plan.error === "closed") {
     return {
@@ -305,19 +347,29 @@ async function dakinisApplyOrderEdit(businessId, orderId, current, edit) {
     total: Math.round((subtotal + Number(current.tax || 0)) * 100) / 100,
     ...(edit.notes !== undefined ? { notes: String(edit.notes).trim() } : {})
   };
-  await dakinisRun(`UPDATE tenant_records SET payload = ? WHERE id = ?`, [JSON.stringify(next), orderId]);
+  const saved = await dakinisPersistOrderChange({
+    businessId,
+    orderId,
+    current,
+    next,
+    action: "order.edit",
+    actorUserId: opts.actorUserId,
+    requestId: opts.requestId
+  });
+  if (saved.error) return saved;
   await dakinisSyncOrderSummaryToHub(businessId).catch(() => {});
-  return { order: { id: orderId, ...next } };
+  return saved;
 }
 
 /**
  * @param {string} businessId
  * @param {string} orderId
  * @param {object} body
+ * @param {{ actorUserId?: string, requestId?: string }} [opts]
  */
-export async function dakinisOrdersPatch(businessId, orderId, body) {
+export async function dakinisOrdersPatch(businessId, orderId, body, opts = {}) {
   const row = await dakinisQueryOne(
-    `SELECT id, payload FROM tenant_records WHERE id = ? AND business_id = ? AND entity = ?`,
+    `SELECT id, payload, created_at, updated_at, version FROM tenant_records WHERE id = ? AND business_id = ? AND entity = ?`,
     [orderId, businessId, ENTITY_ORDER]
   );
   if (!row) {
@@ -327,10 +379,16 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
   const current = dakinisParsePayload(row);
   const prevStatus = current.status;
   if (body?.orderEdit && body.status === undefined && body.prepErrorLine === undefined) {
-    return dakinisApplyOrderEdit(businessId, orderId, current, body.orderEdit);
+    return dakinisApplyOrderEdit(businessId, orderId, current, body.orderEdit, opts);
   }
   if (body && Object.prototype.hasOwnProperty.call(body, "prepErrorLine") && body.status === undefined) {
-    return dakinisApplyPrepErrorForOrder({ businessId, orderId, lineIndex: body.prepErrorLine });
+    return dakinisApplyPrepErrorForOrder({
+      businessId,
+      orderId,
+      lineIndex: body.prepErrorLine,
+      actorUserId: opts.actorUserId,
+      requestId: opts.requestId
+    });
   }
   if (prevStatus === "cancelada") {
     return {
@@ -382,7 +440,16 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
       : {})
   };
 
-  await dakinisRun(`UPDATE tenant_records SET payload = ? WHERE id = ?`, [JSON.stringify(next), orderId]);
+  const saved = await dakinisPersistOrderChange({
+    businessId,
+    orderId,
+    current,
+    next,
+    action: body.status && body.status !== prevStatus ? "order.status" : "order.patch",
+    actorUserId: opts.actorUserId,
+    requestId: opts.requestId
+  });
+  if (saved.error) return saved;
 
   if (body.status && body.status !== prevStatus) {
     dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.OrderStatusChanged, {
@@ -425,7 +492,7 @@ export async function dakinisOrdersPatch(businessId, orderId, body) {
 
   // Await so Hub Operaciones drops to 0 under the same JWT after cobro/cierre.
   await dakinisSyncOrderSummaryToHub(businessId).catch(() => {});
-  return { order: { id: orderId, ...next } };
+  return saved;
 }
 
 export async function dakinisInvoicesList(businessId) {
@@ -492,14 +559,13 @@ export async function dakinisInvoicesCreate(businessId, body, ctx = {}) {
   };
 
   const id = dakinisNewId("inv");
-  await dakinisRun(`INSERT INTO tenant_records (id, business_id, entity, payload) VALUES (?, ?, ?, ?)`, [
-    id,
-    businessId,
-    ENTITY_INVOICE,
-    JSON.stringify(payload)
-  ]);
+  const issuedAt = new Date().toISOString();
+  await dakinisRun(
+    `INSERT INTO tenant_records (id, business_id, entity, payload, updated_at, version) VALUES (?, ?, ?, ?, ?, 1)`,
+    [id, businessId, ENTITY_INVOICE, JSON.stringify(payload), issuedAt]
+  );
 
-  const invoice = { id, ...payload, createdAt: new Date().toISOString() };
+  const invoice = { id, ...payload, createdAt: issuedAt, updatedAt: issuedAt, version: 1 };
   dakinisHospitalityEmit(DAKINIS_HOSPITALITY_EVENTS.InvoiceGenerated, {
     businessId,
     invoiceId: id,

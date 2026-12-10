@@ -4,6 +4,7 @@ import { dakinisNormalizeCommercialPlan } from "@dakinis/shared/catalog/plan-mod
 import { dakinisJsonError, dakinisJsonSuccess } from "./responses.js";
 import { dakinisGatherTenantSignals } from "./tenant-signals.js";
 import { dakinisCallCoreAdvisorAi, dakinisAiConfigured } from "../lib/dakinis-ai-client.js";
+import { dakinisReadBearerToken } from "../middleware/auth.js";
 import {
   dakinisAiAssertQuota,
   dakinisAiRecordUsage,
@@ -117,6 +118,7 @@ async function dakinisHandleIntelligenceAsk(req, rawBody) {
   const ai = await dakinisCallCoreAdvisorAi({
     businessId: business.id,
     userId,
+    actorToken: dakinisReadBearerToken(req),
     userMessage: question,
     context: {
       businessId: business.id,

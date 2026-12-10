@@ -22,6 +22,7 @@ import {
   dakinisHandleAuthTenants,
   dakinisHandleAuthBootstrapTenant,
   dakinisHandleMe,
+  dakinisHandleAuthLogout,
 } from "./auth-routes.js";
 import { dakinisPublishEvent } from "../lib/event-bus.js";
 import { dakinisPostgresSchema } from "../db/schema-config.js";
@@ -29,6 +30,7 @@ import { dakinisIsSupabasePoolerUrl } from "../db/postgres-connection.js";
 import { dakinisValidateDatabaseUrl, dakinisMaskDatabaseUrl } from "../db/validate-database-url.js";
 import { dakinisPlanModuleDenialOrNull } from "./plan-access.js";
 import { dakinisWhatsappSendOutbound } from "./tenant-whatsapp-inbox.js";
+import { dakinisBuildInfo } from "../lib/build-info.js";
 
 function dakinisParseJsonSafely(rawBody) {
   if (!rawBody || !String(rawBody).trim()) return {};
@@ -81,6 +83,10 @@ export async function dakinisHandleAuthLoginRequest(rawBody) {
   return dakinisHandleAuthLogin(rawBody);
 }
 
+export async function dakinisHandleAuthLogoutRequest(req) {
+  return dakinisHandleAuthLogout(req);
+}
+
 export async function dakinisHandleAuthExchangeRequest(req, rawBody) {
   return dakinisHandleAuthExchange(req, rawBody);
 }
@@ -100,7 +106,12 @@ export async function dakinisHandleMeRequest(req) {
 export async function dakinisHandleApiRequest(req, rawBody, url) {
   if (req.method === "GET" && url.pathname === "/api/health/live") {
     return dakinisJsonSuccess(
-      { status: "live", service: "dakinis-core-api", uptimeSec: Math.floor(process.uptime()) },
+      {
+        status: "live",
+        service: "dakinis-core-api",
+        uptimeSec: Math.floor(process.uptime()),
+        build: dakinisBuildInfo()
+      },
       "custom"
     );
   }
@@ -143,7 +154,8 @@ export async function dakinisHandleApiRequest(req, rawBody, url) {
             : undefined,
         sentry: dakinisIsSentryEnabled(),
         whatsapp: dakinisWhatsappMetaConfig(),
-        uptimeSec: Math.floor(process.uptime())
+        uptimeSec: Math.floor(process.uptime()),
+        build: dakinisBuildInfo()
       },
       "custom"
     );
