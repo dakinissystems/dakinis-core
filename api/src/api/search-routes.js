@@ -1,5 +1,6 @@
 import { dakinisJsonError, dakinisJsonSuccess } from "./responses.js";
 import { dakinisRequireTenantJwt } from "./tenant-supply.js";
+import { dakinisCurrentActorToken } from "./request-id.js";
 import {
   dakinisSearchQuery,
   dakinisSearchConfigured,
@@ -22,6 +23,29 @@ function dakinisBearerFromReq(req) {
     return "";
   }
   return authHeader.slice(7).trim();
+}
+
+/** Search solo acepta JWT IdP (iss platform-auth), no el JWT de Core. */
+function dakinisPlatformActorTokenForSearch(req) {
+  const fromHeader = dakinisCurrentActorToken();
+  if (fromHeader) return fromHeader;
+  const inbound = req?.headers?.["x-dakinis-actor"];
+  const headerTok = typeof inbound === "string" ? inbound.trim() : "";
+  if (headerTok) return headerTok;
+  const bearer = dakinisBearerFromReq(req);
+  if (!bearer) return "";
+  try {
+    const payload = JSON.parse(
+      Buffer.from(bearer.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")
+    );
+    const iss = typeof payload?.iss === "string" ? payload.iss : "";
+    if (iss === "platform-auth" || iss === (process.env.JWT_ISSUER || "platform-auth")) {
+      return bearer;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "";
 }
 
 /**
@@ -50,7 +74,7 @@ export async function dakinisHandleSearchQuery(req, url) {
   }
 
   const result = await dakinisSearchQuery(q, scope, tenantId, {
-    actorToken: dakinisBearerFromReq(req),
+    actorToken: dakinisPlatformActorTokenForSearch(req),
   });
   if (!result.ok) {
     return dakinisJsonError(
