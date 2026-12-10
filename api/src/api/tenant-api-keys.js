@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { dakinisQueryAll, dakinisQueryOne, dakinisRun } from "../db/query.js";
 import { dakinisAuditLog } from "../lib/audit-log.js";
 import {
+  dakinisApiKeyLegacyStats,
   dakinisApiKeyPrefix,
   dakinisApiKeyStorageRef,
   dakinisHashApiKey,
@@ -86,13 +87,16 @@ export async function dakinisHandleTenantApiKeysGet(req) {
     [req.dakinisBusiness.id]
   );
 
+  const stats = dakinisApiKeyLegacyStats(rows);
   return dakinisJsonSuccess(
     {
       keys: rows.map((r) => ({
         keyPrefix: dakinisRowPrefix(r),
         role: r.role,
         hashed: dakinisIsHashedApiKeyRow(r) || Boolean(r.key_hash)
-      }))
+      })),
+      // DEV-H1-LEGACY: conteos sin secretos (rotación pendiente si legacyCleartext > 0)
+      stats
     },
     req.dakinisBusiness.type,
     dakinisMeta(req)

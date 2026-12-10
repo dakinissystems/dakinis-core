@@ -74,4 +74,62 @@ describe("versionado de tenant_records", { concurrency: 1 }, () => {
 
     db.close();
   });
+
+  it("si falla el INSERT de auditoría, la edición hace rollback (HOSP-066-ACCEPT)", async () => {
+    const db = new Database(":memory:");
+    db.exec(`
+      CREATE TABLE tenant_records (
+        id TEXT PRIMARY KEY,
+        business_id TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        version INTEGER NOT NULL DEFAULT 1
+      );
+      CREATE TABLE tenant_record_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        record_id TEXT NOT NULL,
+        business_id TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        actor_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        previous_version INTEGER,
+        new_version INTEGER,
+        previous_payload TEXT,
+        new_payload TEXT,
+        request_id TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TRIGGER tenant_record_audit_block_insert
+        BEFORE INSERT ON tenant_record_audit
+      BEGIN
+        SELECT RAISE(ABORT, 'audit blocked');
+      END;
+      INSERT INTO tenant_records (id, business_id, entity, payload, version)
+      VALUES ('ord_2', 'biz_1', 'restaurant_order', '{"status":"nueva"}', 1);
+    `);
+    dakinisSetSqliteDb(db);
+    process.env.DB_DRIVER = "sqlite";
+
+    const failed = await dakinisWriteTenantRecordVersioned({
+      businessId: "biz_1",
+      entity: "restaurant_order",
+      recordId: "ord_2",
+      previousVersion: 1,
+      previousPayload: { status: "nueva" },
+      nextPayload: { status: "cocina" },
+      actorId: "usr_a",
+      action: "order.edit"
+    });
+    assert.equal(failed.ok, undefined);
+    assert.equal(failed.error?.code, "WRITE_FAILED");
+
+    const row = db.prepare("SELECT version, payload FROM tenant_records WHERE id = ?").get("ord_2");
+    assert.equal(row.version, 1);
+    assert.equal(JSON.parse(row.payload).status, "nueva");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM tenant_record_audit").get().n, 0);
+
+    db.close();
+  });
 });
