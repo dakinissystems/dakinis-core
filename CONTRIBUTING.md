@@ -30,7 +30,7 @@ Detalle y comandos → **[`README.md`](./README.md)** (única fuente de rutas/co
 | `api/` | API Node (Express / Fastify según flag) |
 | `shared/` | Código compartido / verticales |
 
-Local (según README): Node.js 20+, Postgres según `.env`; `npm install`; `cp .env.example .env` si existe; `npm run dev` (web) · `npm run dev:full` (web + API). API: `npm run start:api` · Fastify opcional en `api/`. Health local típico: `/api/health`.
+Local (según README): Node.js 20+, Postgres según `.env`; `npm ci`; `cp .env.example .env` si existe; `npm run dev` (web) · `npm run dev:full` (web + API). API: `npm run start:api` · Fastify opcional en `api/`. Health local típico: `/api/health`.
 
 **Nunca** commitear `.env`, secretos ni credenciales.
 
