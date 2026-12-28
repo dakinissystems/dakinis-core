@@ -64,7 +64,7 @@ Este onboarding es el **puente entre ventas y retención**: cuanto más reproduc
 
 El repo está en **tres carpetas** (`web/`, `api/`, `shared/`) y **npm workspaces** (`@dakinis/web`, `@dakinis/api`, `@dakinis/shared`), para desplegar SPA y API por separado (p. ej. dos servicios en Render).
 
-Instalación (una vez, en la raíz): `npm install`.
+Instalación (una vez, en la raíz): `npm ci`.
 
 | Comando | Acción |
 |---------|--------|

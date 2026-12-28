@@ -35,7 +35,7 @@ Los módulos existen en distintos grados de madurez. **No** asumir que todo est�
 Requisitos: Node.js 20+, acceso a Postgres (Supabase u otro) según `.env`.
 
 ```bash
-npm install
+npm ci
 cp .env.example .env   # si existe; completar DATABASE_URL / secrets
 npm run dev            # solo la web
 npm run dev:full       # web y API a la vez
