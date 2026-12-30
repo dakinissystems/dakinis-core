@@ -46,6 +46,8 @@
     "react-router-dom": "7.18.5",
     "proxy-addr": "2.0.8",
     "qs": "6.16.2",
-    "semver@7": "7.8.6"
+    "semver@7": "7.8.6",
+    "minimatch@9": "11.0.31",
+    "minimatch@10": "11.0.31"
   }
 }
