@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { dakinisQueryAll, dakinisQueryOne, dakinisRun } from "../db/query.js";
 import { dakinisSqlOrderEmail } from "../db/dialect.js";
 import { dakinisAuditLog } from "../lib/audit-log.js";
+import { dakinisCurrentRequestId } from "./request-id.js";
 import { dakinisJsonError, dakinisJsonSuccess } from "./responses.js";
 
 const TENANT_USER_ROLES = new Set(["admin", "member"]);
@@ -125,7 +126,9 @@ export async function dakinisHandleTenantUsersPost(req, rawBody) {
     resourceId: id,
     targetEmail: email,
     targetRole: role,
-    actorEmail: req.dakinisAuth?.email || null
+    actorEmail: req.dakinisAuth?.email || null,
+    requestId: dakinisCurrentRequestId(),
+    result: "success"
   });
 
   const row = await dakinisQueryOne(`SELECT id, email, role, created_at FROM users WHERE id = ?`, [id]);
@@ -222,7 +225,9 @@ export async function dakinisHandleTenantUsersPatch(req, userId, rawBody) {
       nextRole,
       emailChanged,
       passwordChanged,
-      actorEmail: req.dakinisAuth?.email || null
+      actorEmail: req.dakinisAuth?.email || null,
+      requestId: dakinisCurrentRequestId(),
+      result: "success"
     });
   }
 

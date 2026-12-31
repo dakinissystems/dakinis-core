@@ -20,9 +20,30 @@ test("audit-log persists to tenant_audit_logs on postgres", () => {
   const src = fs.readFileSync(path.join(root, "src/lib/audit-log.js"), "utf8");
   assert.match(src, /INSERT INTO tenant_audit_logs/);
   assert.match(src, /dakinisGetDbDriver\(\) !== "postgres"/);
+  assert.match(src, /toDakinisAuditEvent/);
+  assert.match(src, /dakinisEvent/);
   assert.match(src, /entry\.action/);
-  assert.match(src, /entry\.tenantId \|\| entry\.businessId/);
-  assert.match(src, /entry\.userId \|\| entry\.actorUserId/);
+});
+
+test("toDakinisAuditEvent maps ADR-018 fields", async () => {
+  const { toDakinisAuditEvent } = await import("../src/lib/audit-log.js");
+  const ev = toDakinisAuditEvent({
+    action: "tenant.user_create",
+    tenantId: "biz_1",
+    userId: "usr_1",
+    resourceType: "user",
+    resourceId: "usr_2",
+    requestId: "req_abc",
+    result: "success"
+  });
+  assert.equal(ev.actorId, "usr_1");
+  assert.equal(ev.businessId, "biz_1");
+  assert.equal(ev.action, "tenant.user_create");
+  assert.equal(ev.resourceType, "user");
+  assert.equal(ev.resourceId, "usr_2");
+  assert.equal(ev.requestId, "req_abc");
+  assert.equal(ev.result, "success");
+  assert.match(ev.createdAt, /^\d{4}-\d{2}-\d{2}T/);
 });
 
 test("tenant users audit role change and create", () => {
