@@ -18,6 +18,7 @@ export const RESTAURANT_COMANDAS_INITIAL = {
   selectedTableId: null,
   mesaClosePayment: "tarjeta",
   error: "",
+  errorCode: "",
   busy: false,
   loaded: false
 };
@@ -34,6 +35,7 @@ export function restaurantComandasReducer(state, action) {
         tables: action.tables,
         tableSessions: action.tableSessions,
         error: "",
+        errorCode: "",
         loaded: true
       };
     case "setField":
@@ -41,7 +43,7 @@ export function restaurantComandasReducer(state, action) {
     case "patch":
       return { ...state, ...action.payload };
     case "setError":
-      return { ...state, error: action.error };
+      return { ...state, error: action.error, errorCode: action.code || "" };
     case "setBusy":
       return { ...state, busy: action.busy };
     default:

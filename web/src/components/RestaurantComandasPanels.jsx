@@ -21,6 +21,7 @@ export default function RestaurantComandasPanels({ ctx }) {
     venueName,
     t,
     error,
+    errorCode,
     reload,
     dataReady,
     staffRole,
@@ -96,11 +97,26 @@ export default function RestaurantComandasPanels({ ctx }) {
 
       {error ? (
         <article className="card" style={{ marginTop: "0.75rem" }}>
-          <h3 style={{ marginTop: 0 }}>No hemos podido cargar estos datos</h3>
+          <h3 style={{ marginTop: 0 }}>
+            {errorCode === "VERSION_CONFLICT"
+              ? t("fermina.versionConflictTitle", "La comanda cambió en otro sitio")
+              : "No hemos podido cargar estos datos"}
+          </h3>
           <p className="lead" style={{ color: "var(--dakinis-warning)" }}>{error}</p>
-          <p className="kpi-label">Las operaciones de esta pantalla no se han confirmado.</p>
+          <p className="kpi-label">
+            {errorCode === "VERSION_CONFLICT"
+              ? t(
+                  "fermina.versionConflictHint",
+                  "Mostramos el estado actual. Vuelve a aplicar tu cambio si aún hace falta."
+                )
+              : "Las operaciones de esta pantalla no se han confirmado."}
+          </p>
           {typeof reload === "function" ? (
-            <button type="button" className="btn" onClick={() => reload()}>Reintentar</button>
+            <button type="button" className="btn" onClick={() => reload()}>
+              {errorCode === "VERSION_CONFLICT"
+                ? t("fermina.versionConflictReload", "Actualizar")
+                : "Reintentar"}
+            </button>
           ) : null}
         </article>
       ) : null}

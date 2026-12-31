@@ -55,6 +55,7 @@ export function useRestaurantComandasSection({
     selectedTableId,
     mesaClosePayment,
     error,
+    errorCode,
     busy,
     loaded
   } = state;
@@ -87,7 +88,7 @@ export function useRestaurantComandasSection({
     });
   const setSelectedTableId = (value) => dispatch({ type: "setField", field: "selectedTableId", value });
   const setMesaClosePayment = (value) => dispatch({ type: "setField", field: "mesaClosePayment", value });
-  const setError = (value) => dispatch({ type: "setError", error: value });
+  const setError = (value, code = "") => dispatch({ type: "setError", error: value, code });
   const setBusy = (value) => dispatch({ type: "setBusy", busy: value });
 
   const comandasViews = useMemo(() => {
@@ -235,6 +236,7 @@ export function useRestaurantComandasSection({
           tables: floorState.tables,
           tableSessions: floorState.sessions,
           error: "",
+          errorCode: "",
           loaded: true
         }
       });
@@ -243,6 +245,32 @@ export function useRestaurantComandasSection({
       endReload(e);
     }
   }, [beginReload, endReload, fetchDayOrders, fetchOpts]);
+
+  /** HOSP-066-UI: conflicto de versión → recargar estado reciente + mensaje (no pisar en silencio). */
+  const dakinisOnOrderMutateError = useCallback(
+    async (e, fallbackKey) => {
+      const isConflict = e?.code === "VERSION_CONFLICT" || e?.status === 409;
+      if (isConflict) {
+        try {
+          await reloadLive();
+        } catch {
+          /* keep conflict message even if refresh fails */
+        }
+        setError(
+          e instanceof Error && e.message
+            ? e.message
+            : t(
+                "fermina.versionConflict",
+                "Otro cambio ya guardó esta comanda. Recarga y vuelve a aplicar el tuyo."
+              ),
+          "VERSION_CONFLICT"
+        );
+        return;
+      }
+      setError(e instanceof Error ? e.message : t(fallbackKey), e?.code || "");
+    },
+    [reloadLive, t]
+  );
 
   const reloadInvoices = useCallback(async () => {
     const sess = apiSessionRef.current;
@@ -401,7 +429,7 @@ export function useRestaurantComandasSection({
       if (staffRole === "cocina") setComandasView("activas");
       await reloadLive();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("fermina.orderError"));
+      await dakinisOnOrderMutateError(e, "fermina.orderError");
     } finally {
       setBusy(false);
     }
@@ -458,7 +486,7 @@ export function useRestaurantComandasSection({
       });
       await reloadLive();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("fermina.statusError"));
+      await dakinisOnOrderMutateError(e, "fermina.statusError");
     } finally {
       setBusy(false);
     }
@@ -487,7 +515,7 @@ export function useRestaurantComandasSection({
       await dakinisPatchTableSession(tableId, { cart: {}, notes: "" }, { clear: true });
       await reloadLive();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("fermina.orderError"));
+      await dakinisOnOrderMutateError(e, "fermina.orderError");
     } finally {
       setBusy(false);
     }
@@ -506,7 +534,7 @@ export function useRestaurantComandasSection({
       await reloadLive();
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("fermina.orderError"));
+      await dakinisOnOrderMutateError(e, "fermina.orderError");
       return false;
     } finally {
       setBusy(false);
@@ -526,7 +554,7 @@ export function useRestaurantComandasSection({
       await reloadLive();
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("fermina.orderError"));
+      await dakinisOnOrderMutateError(e, "fermina.orderError");
       return false;
     } finally {
       setBusy(false);
@@ -571,7 +599,7 @@ export function useRestaurantComandasSection({
       await reloadLive();
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("fermina.orderError"));
+      await dakinisOnOrderMutateError(e, "fermina.orderError");
       return false;
     } finally {
       setBusy(false);
@@ -621,8 +649,9 @@ export function useRestaurantComandasSection({
       venueName,
       t,
       error,
+      errorCode,
       reload,
-      dataReady: Boolean(loaded) && !error,
+      dataReady: Boolean(loaded) && (!error || errorCode === "VERSION_CONFLICT"),
       staffRole,
       opsMode,
       apiSessionBusinessId: apiSession?.businessId || apiSession?.business?.id || effectiveSlug || null,
